@@ -33,6 +33,9 @@ jobs:
               -dname "CN=USSS, OU=Udvabon, O=USSS, L=Joypurhat, S=Rajshahi, C=BD"
           fi
 
+            - name: Print debug keystore SHA-1
+                run: keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -i "SHA1:"
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
