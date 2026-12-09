@@ -1,0 +1,694 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Core Identity & Structural Helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isVerifiedAdmin() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email == 'dangerrk121@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function rosterPath(uid) {
+      return /databases/$(database)/documents/roster/$(uid);
+    }
+
+    function orgConfigPath() {
+      return /databases/$(database)/documents/org_settings/config;
+    }
+
+    function hasRosterProfile() {
+      return isSignedIn() && exists(rosterPath(request.auth.uid));
+    }
+
+    function myRoster() {
+      return get(rosterPath(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return hasRosterProfile() && myRoster().status == 'ACTIVE';
+    }
+
+    function isActiveOfficial() {
+      return isActiveMember() && myRoster().role != 'STUDENT';
+    }
+
+    function isActiveDirector() {
+      return isActiveMember() && myRoster().role == 'DIRECTOR';
+    }
+
+    function isActiveAssistantDirector() {
+      return isActiveMember() && myRoster().role == 'ASSISTANT_DIRECTOR';
+    }
+
+    function isCanAddContentOfficial() {
+      return isActiveMember() && myRoster().role in ['DIRECTOR', 'ASSISTANT_DIRECTOR'];
+    }
+
+    function isSecretariatMember() {
+      return isActiveMember() && myRoster().isSecretariat == true;
+    }
+
+    function activeUserWing() {
+      return myRoster().wing;
+    }
+
+    function orgConfigExists() {
+      return exists(orgConfigPath());
+    }
+
+    function orgHasNoDirector() {
+      return !orgConfigExists() || get(orgConfigPath()).data.hasDirector == false;
+    }
+
+    function orgIsInInitialSetup() {
+      return !orgConfigExists() || get(orgConfigPath()).data.initialSetupComplete == false;
+    }
+
+    function isValidWing(w) {
+      return w in ['SHISHU', 'KISHOR'];
+    }
+
+    function isValidRole(r) {
+      return r in [
+        'DIRECTOR',
+        'ASSISTANT_DIRECTOR',
+        'BM_SECRETARY',
+        'SHISHU_DIRECTOR',
+        'SHISHU_ASST_DIRECTOR',
+        'KISHOR_DIRECTOR',
+        'KISHOR_ASST_DIRECTOR',
+        'CUSTOM_OFFICIAL',
+        'STUDENT'
+      ];
+    }
+
+    function isValidAccountStatus(s) {
+      return s in ['ACTIVE', 'PENDING_APPROVAL', 'SUSPENDED', 'REJECTED'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidBoundedList(data, key, maxLen) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    // ---- Validation Blueprints ----
+
+    function isValidOrgSettings(data) {
+      return data.keys().hasAll([
+               'orgNameBn', 'orgNameEn', 'youtubeChannelUrl', 'facebookPageUrl',
+               'customOfficialPosts', 'customLinks', 'aboutContent',
+               'initialSetupComplete', 'hasDirector', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'orgNameBn', 'orgNameEn', 'locationBn', 'locationEn', 'foundedYear',
+               'logoUrl', 'coverPhotoUrl', 'aboutBannerImageUrl',
+               'youtubeTitleBn', 'youtubeTitleEn', 'youtubeChannelUrl',
+               'facebookTitleBn', 'facebookTitleEn', 'facebookPageUrl',
+               'customOfficialPosts', 'customLinks', 'aboutContent', 'activePopup',
+               'initialSetupComplete', 'hasDirector', 'directorUid', 'appsScriptWebAppUrl',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.orgNameBn is string && data.orgNameBn.size() >= 1 && data.orgNameBn.size() <= 200 &&
+             data.orgNameEn is string && data.orgNameEn.size() >= 1 && data.orgNameEn.size() <= 200 &&
+             isValidOptionalString(data, 'locationBn', 200) &&
+             isValidOptionalString(data, 'locationEn', 200) &&
+             isValidOptionalString(data, 'foundedYear', 40) &&
+             isValidOptionalString(data, 'logoUrl', 1000) &&
+             isValidOptionalString(data, 'coverPhotoUrl', 1000) &&
+             isValidOptionalString(data, 'aboutBannerImageUrl', 1000) &&
+             isValidOptionalString(data, 'youtubeTitleBn', 120) &&
+             isValidOptionalString(data, 'youtubeTitleEn', 120) &&
+             data.youtubeChannelUrl is string && data.youtubeChannelUrl.size() <= 500 &&
+             isValidOptionalString(data, 'facebookTitleBn', 120) &&
+             isValidOptionalString(data, 'facebookTitleEn', 120) &&
+             data.facebookPageUrl is string && data.facebookPageUrl.size() <= 500 &&
+             data.customOfficialPosts is list && data.customOfficialPosts.size() <= 40 &&
+             data.customLinks is list && data.customLinks.size() <= 40 &&
+             data.aboutContent is map &&
+             (!('activePopup' in data) || data.activePopup is map) &&
+             data.initialSetupComplete is bool &&
+             data.hasDirector is bool &&
+             isValidOptionalString(data, 'directorUid', 128) &&
+             isValidOptionalString(data, 'appsScriptWebAppUrl', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+               'uid', 'fullName', 'mobile', 'gmail', 'wing', 'role', 'requestedRole',
+               'status', 'isSecretariat', 'joinedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'fullName', 'fatherName', 'motherName', 'mobile', 'address',
+               'presentAddress', 'permanentAddress', 'gmail', 'facebookLink',
+               'dateOfBirth', 'educationalInstitution', 'photoUri', 'wing',
+               'role', 'requestedRole', 'additionalRoles', 'additionalCustomPosts',
+               'customPostId', 'customPostTitleBn', 'customPostTitleEn',
+               'requestedCustomPostId', 'requestedCustomPostTitleBn', 'requestedCustomPostTitleEn',
+               'requestedAdditionalRoles', 'requestedAdditionalCustomPosts',
+               'status', 'isSecretariat', 'suspendedUntilMillis', 'suspensionReason',
+               'joinedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.uid) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.mobile is string && data.mobile.size() >= 3 && data.mobile.size() <= 30 &&
+             data.gmail is string && data.gmail.size() <= 160 &&
+             (!('presentAddress' in data) || (data.presentAddress is map && data.presentAddress.keys().hasOnly(['village', 'postOffice', 'upazila', 'district', 'division']))) &&
+             (!('permanentAddress' in data) || (data.permanentAddress is map && data.permanentAddress.keys().hasOnly(['village', 'postOffice', 'upazila', 'district', 'division']))) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 500)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 1000)) &&
+             data.wing in ['SHISHU', 'KISHOR'] &&
+             isValidRole(data.role) &&
+             isValidRole(data.requestedRole) &&
+             (!('additionalRoles' in data) || (data.additionalRoles is list && data.additionalRoles.size() <= 10)) &&
+             (!('additionalCustomPosts' in data) || (data.additionalCustomPosts is list && data.additionalCustomPosts.size() <= 15)) &&
+             (!('requestedAdditionalRoles' in data) || (data.requestedAdditionalRoles is list && data.requestedAdditionalRoles.size() <= 10)) &&
+             (!('requestedAdditionalCustomPosts' in data) || (data.requestedAdditionalCustomPosts is list && data.requestedAdditionalCustomPosts.size() <= 15)) &&
+             data.status in ['ACTIVE', 'PENDING_APPROVAL', 'SUSPENDED', 'REJECTED'] &&
+             data.isSecretariat is bool &&
+             (!('suspendedUntilMillis' in data) || data.suspendedUntilMillis is int) &&
+             (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 300)) &&
+             data.joinedAtMillis is int &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRosterMember(data) {
+      return data.keys().hasAll([
+               'uid', 'fullName', 'wing', 'role', 'status', 'isSecretariat',
+               'joinedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'fullName', 'photoUri', 'wing', 'role',
+               'additionalRoles', 'additionalCustomPosts',
+               'customPostId', 'customPostTitleBn', 'customPostTitleEn',
+               'status', 'isSecretariat', 'joinedAtMillis', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.uid) &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             isValidOptionalString(data, 'photoUri', 1000) &&
+             isValidWing(data.wing) &&
+             isValidRole(data.role) &&
+             isValidBoundedList(data, 'additionalRoles', 10) &&
+             isValidBoundedList(data, 'additionalCustomPosts', 15) &&
+             isValidOptionalString(data, 'customPostId', 128) &&
+             isValidOptionalString(data, 'customPostTitleBn', 120) &&
+             isValidOptionalString(data, 'customPostTitleEn', 120) &&
+             isValidAccountStatus(data.status) &&
+             data.isSecretariat is bool &&
+             data.joinedAtMillis is int &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMedia(data) {
+      return data.keys().hasAll([
+               'titleBn', 'titleEn', 'category', 'subCategory', 'youtubeUrl',
+               'addedById', 'addedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'titleBn', 'titleEn', 'category', 'subCategory', 'youtubeUrl',
+               'lyricId', 'artistName', 'addedById', 'addedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 200 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+             data.category in ['SONG', 'DRAMA', 'RECITATION'] &&
+             data.subCategory is string && data.subCategory.size() <= 40 &&
+             data.youtubeUrl is string && data.youtubeUrl.size() >= 1 && data.youtubeUrl.size() <= 500 &&
+             isValidOptionalString(data, 'lyricId', 128) &&
+             isValidOptionalString(data, 'artistName', 160) &&
+             isValidId(data.addedById) &&
+             data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 120 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLyric(data) {
+      return data.keys().hasAll([
+               'titleBn', 'titleEn', 'subCategory', 'lyricsText',
+               'addedById', 'addedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'titleBn', 'titleEn', 'subCategory', 'lyricist', 'singer', 'lyricsText',
+               'youtubeUrl', 'addedById', 'addedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 200 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+             data.subCategory is string && data.subCategory.size() <= 40 &&
+             isValidOptionalString(data, 'lyricist', 160) &&
+             isValidOptionalString(data, 'singer', 160) &&
+             data.lyricsText is string && data.lyricsText.size() >= 1 && data.lyricsText.size() <= 15000 &&
+             isValidOptionalString(data, 'youtubeUrl', 500) &&
+             isValidId(data.addedById) &&
+             data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 120 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll([
+               'titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'authorId', 'authorName',
+               'authorRole', 'audience', 'dateLabel', 'isAutoGenerated', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'authorId', 'authorName',
+               'authorRole', 'authorCustomTitle', 'audience', 'dateLabel', 'isAutoGenerated',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 200 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+             data.bodyBn is string && data.bodyBn.size() >= 1 && data.bodyBn.size() <= 5000 &&
+             data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 5000 &&
+             isValidId(data.authorId) &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120 &&
+             isValidRole(data.authorRole) &&
+             isValidOptionalString(data, 'authorCustomTitle', 160) &&
+             data.audience in ['ALL', 'OFFICIALS_ONLY'] &&
+             data.dateLabel is string && data.dateLabel.size() <= 60 &&
+             data.isAutoGenerated is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+               'wing', 'channel', 'senderId', 'senderName', 'senderRole',
+               'text', 'reactionUsers', 'timeLabel', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'wing', 'channel', 'senderId', 'senderName', 'senderRole',
+               'senderCustomTitle', 'senderPhotoUri', 'text', 'attachmentUri',
+               'reactionUsers', 'timeLabel', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidWing(data.wing) &&
+             data.channel in ['SHISHU', 'KISHOR', 'SECRETARIAT'] &&
+             isValidId(data.senderId) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+             isValidRole(data.senderRole) &&
+             isValidOptionalString(data, 'senderCustomTitle', 160) &&
+             isValidOptionalString(data, 'senderPhotoUri', 1000) &&
+             data.text is string && data.text.size() <= 3000 &&
+             isValidOptionalString(data, 'attachmentUri', 1000) &&
+             (data.text.size() > 0 || ('attachmentUri' in data && data.attachmentUri.size() > 0)) &&
+             data.reactionUsers is map && data.reactionUsers.size() <= 10 &&
+             data.timeLabel is string && data.timeLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+               'applicantId', 'applicantName', 'applicantRole', 'applicantWing',
+               'subject', 'body', 'status', 'dateLabel', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'applicantId', 'applicantName', 'applicantRole', 'applicantWing',
+               'subject', 'body', 'status', 'directorNote', 'dateLabel', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.applicantId) &&
+             data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 120 &&
+             isValidRole(data.applicantRole) &&
+             isValidWing(data.applicantWing) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 250 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 8000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidOptionalString(data, 'directorNote', 1000) &&
+             data.dateLabel is string && data.dateLabel.size() <= 60 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+               'senderId', 'senderName', 'isComplaint', 'isAnonymous',
+               'subject', 'details', 'status', 'dateLabel', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'senderId', 'senderName', 'isComplaint', 'isAnonymous',
+               'subject', 'details', 'status', 'dateLabel', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.senderId) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+             data.isComplaint is bool &&
+             data.isAnonymous is bool &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 250 &&
+             data.details is string && data.details.size() >= 1 && data.details.size() <= 5000 &&
+             data.status in ['OPEN', 'REVIEWED'] &&
+             data.dateLabel is string && data.dateLabel.size() <= 60 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function canAccessChannel(channel) {
+      return (channel == 'SECRETARIAT' && isSecretariatMember()) ||
+             (channel == 'SHISHU' && (isActiveOfficial() || activeUserWing() == 'SHISHU')) ||
+             (channel == 'KISHOR' && (isActiveOfficial() || activeUserWing() == 'KISHOR'));
+    }
+
+    // ---- Collection Rules ----
+
+    match /org_settings/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       docId == 'config' &&
+                       isValidOrgSettings(incoming()) && (
+                         isVerifiedAdmin() || (
+                           incoming().hasDirector == true &&
+                           incoming().directorUid == request.auth.uid &&
+                           existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'DIRECTOR' &&
+                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE'
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       docId == 'config' &&
+                       isValidOrgSettings(incoming()) &&
+                       incoming().createdAt == existing().createdAt && (
+                         isActiveDirector() ||
+                         isVerifiedAdmin() || (
+                           existing().hasDirector == false &&
+                           incoming().hasDirector == true &&
+                           incoming().directorUid == request.auth.uid &&
+                           existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'DIRECTOR'
+                         )
+                       );
+
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      // Strict PII protection: regular students can only read their own /users doc; officials & admin can read roster PII
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) || isActiveOfficial() || isVerifiedAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().uid == request.auth.uid || isActiveOfficial() || isVerifiedAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().uid == request.auth.uid &&
+                       existsAfter(rosterPath(userId)) &&
+                       getAfter(rosterPath(userId)).data.uid == userId &&
+                       getAfter(rosterPath(userId)).data.role == incoming().role &&
+                       getAfter(rosterPath(userId)).data.status == incoming().status &&
+                       getAfter(rosterPath(userId)).data.isSecretariat == incoming().isSecretariat && (
+                         isVerifiedAdmin() ||
+                         // First Director self-registration atomically initializes org_settings/config
+                         (
+                           incoming().role == 'DIRECTOR' &&
+                           incoming().status == 'ACTIVE' &&
+                           orgHasNoDirector() &&
+                           existsAfter(orgConfigPath()) &&
+                           getAfter(orgConfigPath()).data.hasDirector == true &&
+                           getAfter(orgConfigPath()).data.directorUid == request.auth.uid
+                         ) ||
+                         // Initial setup direct activation for initial officials (no Director approval needed yet)
+                         (
+                           orgIsInInitialSetup() &&
+                           incoming().role != 'DIRECTOR' &&
+                           incoming().status == 'ACTIVE' &&
+                           incoming().isSecretariat == false
+                         ) ||
+                         // Post-setup general student direct activation
+                         (
+                           incoming().role == 'STUDENT' &&
+                           incoming().requestedRole == 'STUDENT' &&
+                           (!('additionalRoles' in incoming()) || incoming().additionalRoles.size() == 0) &&
+                           (!('additionalCustomPosts' in incoming()) || incoming().additionalCustomPosts.size() == 0) &&
+                           incoming().status == 'ACTIVE' &&
+                           incoming().isSecretariat == false
+                         ) ||
+                         // Post-setup official request: MUST start as STUDENT + PENDING_APPROVAL until Director approves ("হ্যাঁ")
+                         (
+                           incoming().role == 'STUDENT' &&
+                           (!('additionalRoles' in incoming()) || incoming().additionalRoles.size() == 0) &&
+                           (!('additionalCustomPosts' in incoming()) || incoming().additionalCustomPosts.size() == 0) &&
+                           incoming().status == 'PENDING_APPROVAL' &&
+                           incoming().isSecretariat == false
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isVerifiedAdmin() ||
+                         isActiveDirector() ||
+                         (
+                           isActiveAssistantDirector() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['isSecretariat', 'updatedAt'])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'fatherName', 'motherName', 'mobile', 'address',
+                             'presentAddress', 'permanentAddress', 'facebookLink',
+                             'dateOfBirth', 'educationalInstitution', 'photoUri', 'wing', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       (isActiveDirector() || isVerifiedAdmin()) &&
+                       userId != request.auth.uid;
+    }
+
+    match /roster/{userId} {
+      // Non-PII directory for leadership display and chat member cards
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId) || existing().status == 'ACTIVE' || isActiveOfficial() || isVerifiedAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().status == 'ACTIVE' ||
+        existing().uid == request.auth.uid ||
+        isActiveOfficial() ||
+        isVerifiedAdmin()
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidRosterMember(incoming()) &&
+                       incoming().uid == request.auth.uid &&
+                       existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidRosterMember(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isVerifiedAdmin() ||
+                         isActiveDirector() ||
+                         (
+                           isActiveAssistantDirector() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['isSecretariat', 'updatedAt'])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'photoUri', 'wing', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       (isActiveDirector() || isVerifiedAdmin()) &&
+                       userId != request.auth.uid;
+    }
+
+    match /media/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId) && (isActiveMember() || isVerifiedAdmin());
+      allow list: if isSignedIn() && (isActiveMember() || isVerifiedAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(mediaId) &&
+                       isValidMedia(incoming()) &&
+                       incoming().addedById == request.auth.uid &&
+                       (isCanAddContentOfficial() || isVerifiedAdmin());
+      allow update: if isSignedIn() &&
+                       isValidId(mediaId) &&
+                       isValidMedia(incoming()) &&
+                       incoming().addedById == existing().addedById &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isCanAddContentOfficial() || isVerifiedAdmin());
+      allow delete: if isSignedIn() && isValidId(mediaId) && (isCanAddContentOfficial() || isVerifiedAdmin());
+    }
+
+    match /lyrics/{lyricId} {
+      allow get: if isSignedIn() && isValidId(lyricId) && (isActiveMember() || isVerifiedAdmin());
+      allow list: if isSignedIn() && (isActiveMember() || isVerifiedAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(lyricId) &&
+                       isValidLyric(incoming()) &&
+                       incoming().addedById == request.auth.uid &&
+                       (isCanAddContentOfficial() || isVerifiedAdmin());
+      allow update: if isSignedIn() &&
+                       isValidId(lyricId) &&
+                       isValidLyric(incoming()) &&
+                       incoming().addedById == existing().addedById &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isCanAddContentOfficial() || isVerifiedAdmin());
+      allow delete: if isSignedIn() && isValidId(lyricId) && (isCanAddContentOfficial() || isVerifiedAdmin());
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isSignedIn() && isValidId(noticeId) && (
+        isVerifiedAdmin() ||
+        (isActiveMember() && (existing().audience == 'ALL' || isActiveOfficial()))
+      );
+      allow list: if isSignedIn() && (
+        isVerifiedAdmin() ||
+        (isActiveMember() && (existing().audience == 'ALL' || isActiveOfficial()))
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(noticeId) &&
+                       isValidNotice(incoming()) &&
+                       incoming().authorId == request.auth.uid && (
+                         isVerifiedAdmin() ||
+                         (isActiveOfficial() && (incoming().audience == 'ALL' || isActiveDirector()))
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(noticeId) &&
+                       isValidNotice(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isActiveDirector() || isVerifiedAdmin());
+      allow delete: if isSignedIn() && isValidId(noticeId) && (isActiveDirector() || isVerifiedAdmin());
+    }
+
+    match /chats/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (
+        isVerifiedAdmin() || (isActiveMember() && canAccessChannel(existing().channel))
+      );
+      allow list: if isSignedIn() && (
+        isVerifiedAdmin() ||
+        (isActiveMember() && (
+          (existing().channel == 'SECRETARIAT' && isSecretariatMember()) ||
+          (existing().channel == 'SHISHU' && (isActiveOfficial() || activeUserWing() == 'SHISHU')) ||
+          (existing().channel == 'KISHOR' && (isActiveOfficial() || activeUserWing() == 'KISHOR'))
+        ))
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       isValidChatMessage(incoming()) &&
+                       incoming().senderId == request.auth.uid && (
+                         isVerifiedAdmin() || (isActiveMember() && canAccessChannel(incoming().channel))
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       isValidChatMessage(incoming()) &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().channel == existing().channel &&
+                       incoming().createdAt == existing().createdAt && (
+                         isVerifiedAdmin() || (
+                           isActiveMember() &&
+                           canAccessChannel(existing().channel) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['reactionUsers', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(messageId) && (
+        isVerifiedAdmin() || isActiveDirector() || (isActiveMember() && existing().senderId == request.auth.uid)
+      );
+    }
+
+    match /applications/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && (
+        isOwner(existing().applicantId) || isActiveOfficial() || isVerifiedAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().applicantId == request.auth.uid || isActiveOfficial() || isVerifiedAdmin()
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(appId) &&
+                       isValidApplication(incoming()) &&
+                       isActiveMember() &&
+                       incoming().applicantId == request.auth.uid &&
+                       incoming().status == 'PENDING';
+      allow update: if isSignedIn() &&
+                       isValidId(appId) &&
+                       isValidApplication(incoming()) &&
+                       incoming().applicantId == existing().applicantId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isVerifiedAdmin() || (
+                           isActiveOfficial() &&
+                           existing().status == 'PENDING' &&
+                           incoming().status in ['APPROVED', 'REJECTED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'directorNote', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(appId) && (isActiveDirector() || isVerifiedAdmin());
+    }
+
+    match /complaints/{cmpId} {
+      allow get: if isSignedIn() && isValidId(cmpId) && (
+        isOwner(existing().senderId) || isActiveOfficial() || isVerifiedAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().senderId == request.auth.uid || isActiveOfficial() || isVerifiedAdmin()
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(cmpId) &&
+                       isValidComplaint(incoming()) &&
+                       isActiveMember() &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().status == 'OPEN';
+      allow update: if isSignedIn() &&
+                       isValidId(cmpId) &&
+                       isValidComplaint(incoming()) &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isVerifiedAdmin() || (
+                           isActiveOfficial() &&
+                           existing().status == 'OPEN' &&
+                           incoming().status == 'REVIEWED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(cmpId) && (isActiveDirector() || isVerifiedAdmin());
+    }
+  }
+}

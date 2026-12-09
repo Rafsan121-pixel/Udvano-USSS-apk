@@ -1,0 +1,6 @@
+{
+  "name": "USSS",
+  "description": "Official bilingual cultural, literary, music, and community app for USSS — Udvabon Sahitya Sangskritik Sangsad (উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ), Joypurhat, Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

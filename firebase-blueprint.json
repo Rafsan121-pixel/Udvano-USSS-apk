@@ -1,0 +1,280 @@
+{
+  "entities": {
+    "OrgSettings": {
+      "title": "OrgSettings",
+      "description": "Organization configuration, branding, YouTube/Facebook/custom links, editable About narrative, custom official posts, active popup, and setup flags",
+      "type": "object",
+      "properties": {
+        "orgNameBn": { "type": "string" },
+        "orgNameEn": { "type": "string" },
+        "locationBn": { "type": "string" },
+        "locationEn": { "type": "string" },
+        "foundedYear": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "coverPhotoUrl": { "type": "string" },
+        "aboutBannerImageUrl": { "type": "string" },
+        "youtubeTitleBn": { "type": "string" },
+        "youtubeTitleEn": { "type": "string" },
+        "youtubeChannelUrl": { "type": "string" },
+        "facebookTitleBn": { "type": "string" },
+        "facebookTitleEn": { "type": "string" },
+        "facebookPageUrl": { "type": "string" },
+        "customOfficialPosts": { "type": "array" },
+        "customLinks": { "type": "array" },
+        "aboutContent": { "type": "object" },
+        "activePopup": { "type": "object" },
+        "initialSetupComplete": { "type": "boolean" },
+        "hasDirector": { "type": "boolean" },
+        "directorUid": { "type": "string" },
+        "appsScriptWebAppUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "orgNameBn",
+        "orgNameEn",
+        "youtubeChannelUrl",
+        "facebookPageUrl",
+        "customOfficialPosts",
+        "customLinks",
+        "aboutContent",
+        "initialSetupComplete",
+        "hasDirector",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private full member registration record including PII, wing, primary/additional official posts, status, and secretariat membership",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "motherName": { "type": "string" },
+        "mobile": { "type": "string" },
+        "address": { "type": "string" },
+        "presentAddress": { "type": "object" },
+        "permanentAddress": { "type": "object" },
+        "gmail": { "type": "string" },
+        "facebookLink": { "type": "string" },
+        "dateOfBirth": { "type": "string" },
+        "educationalInstitution": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "wing": { "type": "string", "enum": ["SHISHU", "KISHOR"] },
+        "role": { "type": "string" },
+        "requestedRole": { "type": "string" },
+        "additionalRoles": { "type": "array" },
+        "additionalCustomPosts": { "type": "array" },
+        "customPostId": { "type": "string" },
+        "customPostTitleBn": { "type": "string" },
+        "customPostTitleEn": { "type": "string" },
+        "requestedCustomPostId": { "type": "string" },
+        "requestedCustomPostTitleBn": { "type": "string" },
+        "requestedCustomPostTitleEn": { "type": "string" },
+        "requestedAdditionalRoles": { "type": "array" },
+        "requestedAdditionalCustomPosts": { "type": "array" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING_APPROVAL", "SUSPENDED", "REJECTED"] },
+        "isSecretariat": { "type": "boolean" },
+        "suspendedUntilMillis": { "type": "integer" },
+        "suspensionReason": { "type": "string" },
+        "joinedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "mobile",
+        "gmail",
+        "wing",
+        "role",
+        "requestedRole",
+        "status",
+        "isSecretariat",
+        "joinedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RosterMember": {
+      "title": "RosterMember",
+      "description": "Public-to-active-members non-PII directory entry synced with UserAccount for leadership display and chat member avatars",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "wing": { "type": "string", "enum": ["SHISHU", "KISHOR"] },
+        "role": { "type": "string" },
+        "additionalRoles": { "type": "array" },
+        "additionalCustomPosts": { "type": "array" },
+        "customPostId": { "type": "string" },
+        "customPostTitleBn": { "type": "string" },
+        "customPostTitleEn": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING_APPROVAL", "SUSPENDED", "REJECTED"] },
+        "isSecretariat": { "type": "boolean" },
+        "joinedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "wing", "role", "status", "isSecretariat", "joinedAtMillis", "createdAt", "updatedAt"]
+    },
+    "MediaContent": {
+      "title": "MediaContent",
+      "description": "Songs, dramas, and recitations linked to YouTube URLs and optional lyrics",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["SONG", "DRAMA", "RECITATION"] },
+        "subCategory": { "type": "string" },
+        "youtubeUrl": { "type": "string" },
+        "lyricId": { "type": "string" },
+        "artistName": { "type": "string" },
+        "addedById": { "type": "string" },
+        "addedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "category", "subCategory", "youtubeUrl", "addedById", "addedByName", "createdAt", "updatedAt"]
+    },
+    "LyricItem": {
+      "title": "LyricItem",
+      "description": "Song lyrics directory entry available for offline Room download",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "subCategory": { "type": "string" },
+        "lyricist": { "type": "string" },
+        "singer": { "type": "string" },
+        "lyricsText": { "type": "string" },
+        "youtubeUrl": { "type": "string" },
+        "addedById": { "type": "string" },
+        "addedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "subCategory", "lyricsText", "addedById", "addedByName", "createdAt", "updatedAt"]
+    },
+    "NoticeItem": {
+      "title": "NoticeItem",
+      "description": "Official notices with ALL or OFFICIALS_ONLY audience visibility",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyBn": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "authorCustomTitle": { "type": "string" },
+        "audience": { "type": "string", "enum": ["ALL", "OFFICIALS_ONLY"] },
+        "dateLabel": { "type": "string" },
+        "isAutoGenerated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "bodyBn", "bodyEn", "authorId", "authorName", "authorRole", "audience", "dateLabel", "isAutoGenerated", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Wing and Secretariat group chat messages with per-emoji reaction UID lists",
+      "type": "object",
+      "properties": {
+        "wing": { "type": "string", "enum": ["SHISHU", "KISHOR"] },
+        "channel": { "type": "string", "enum": ["SHISHU", "KISHOR", "SECRETARIAT"] },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string" },
+        "senderCustomTitle": { "type": "string" },
+        "senderPhotoUri": { "type": "string" },
+        "text": { "type": "string" },
+        "attachmentUri": { "type": "string" },
+        "reactionUsers": { "type": "object" },
+        "timeLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["wing", "channel", "senderId", "senderName", "senderRole", "text", "reactionUsers", "timeLabel", "createdAt", "updatedAt"]
+    },
+    "ApplicationLetter": {
+      "title": "ApplicationLetter",
+      "description": "Formal formatted application letters sent to Officials / Director",
+      "type": "object",
+      "properties": {
+        "applicantId": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "applicantRole": { "type": "string" },
+        "applicantWing": { "type": "string" },
+        "subject": { "type": "string" },
+        "body": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "directorNote": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantId", "applicantName", "applicantRole", "applicantWing", "subject", "body", "status", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "ComplaintSuggestion": {
+      "title": "ComplaintSuggestion",
+      "description": "Complaints and suggestions submitted directly to Officials / Director",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "isComplaint": { "type": "boolean" },
+        "isAnonymous": { "type": "boolean" },
+        "subject": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED"] },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "isComplaint", "isAnonymous", "subject", "details", "status", "dateLabel", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/org_settings/{docId}": {
+      "schema": { "$ref": "#/entities/OrgSettings" },
+      "description": "Singleton 'config' document storing organization settings, About page text/images, links, custom posts, and active popup"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private full user records (PII restricted to owner and active officials)"
+    },
+    "/roster/{userId}": {
+      "schema": { "$ref": "#/entities/RosterMember" },
+      "description": "Non-PII active member and leadership directory visible to signed-in members"
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaContent" },
+      "description": "USSS songs, dramas, and recitations feed"
+    },
+    "/lyrics/{lyricId}": {
+      "schema": { "$ref": "#/entities/LyricItem" },
+      "description": "Song lyrics directory"
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/NoticeItem" },
+      "description": "Public and officials-only notices"
+    },
+    "/chats/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Shishu, Kishor, and private Secretariat chat messages"
+    },
+    "/applications/{appId}": {
+      "schema": { "$ref": "#/entities/ApplicationLetter" },
+      "description": "Formatted member application letters"
+    },
+    "/complaints/{cmpId}": {
+      "schema": { "$ref": "#/entities/ComplaintSuggestion" },
+      "description": "Member complaints and suggestions"
+    }
+  }
+}
