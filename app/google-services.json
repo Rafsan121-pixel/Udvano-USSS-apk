@@ -67,6 +67,14 @@
           }
         },
         {
+          "client_id": "685158297553-sbrkk1msuc9t3eptn3un0dvmn1lfq5cs.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.udvabon.jphrtb",
+            "certificate_hash": "8320325ac0b4b3461e2e7728493728751d0508f1"
+          }
+        },
+        {
           "client_id": "685158297553-ki2un5ctvcb4jlhjjn1vacrhhdll3uta.apps.googleusercontent.com",
           "client_type": 3
         }
