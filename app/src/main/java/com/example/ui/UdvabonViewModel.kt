@@ -21,22 +21,33 @@ import com.example.data.model.ComplaintSuggestion
 import com.example.data.model.ContentCategory
 import com.example.data.model.CustomLinkItem
 import com.example.data.model.CustomOfficialPost
+import com.example.data.model.CustomTopicItem
+import com.example.data.model.DramaItem
 import com.example.data.model.LyricItem
+import com.example.data.model.MakerUiConfig
 import com.example.data.model.MediaContent
 import com.example.data.model.NoticeAudience
 import com.example.data.model.NoticeItem
 import com.example.data.model.OrgSettings
+import com.example.data.model.PerformanceMode
 import com.example.data.model.PopupBanner
+import com.example.data.model.SabekMember
 import com.example.data.model.SongSubCategory
 import com.example.data.model.StructuredAddress
 import com.example.data.model.UserAccount
 import com.example.data.model.UserRole
 import com.example.data.model.Wing
+import com.example.data.model.generateNextMemberId
+import com.example.data.model.isAppMakerEmail
+import com.example.data.model.isPermanentDirectorEmail
 import com.example.data.remote.GoogleSheetsClient
 import com.example.data.remote.NetworkMonitor
 import com.example.data.remote.OrgConfigState
 import com.example.data.remote.UdvabonCloudRepository
+import com.example.util.AndroidSoundEffectsPlayer
+import com.example.util.AppSoundEffect
 import com.example.util.NoticeNotifier
+import com.example.util.SoundEffectsPlayer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +78,9 @@ data class UdvabonUiState(
     val language: AppLanguage = AppLanguage.BN,
     val themeOption: AppThemeOption = AppThemeOption.GREEN,
     val notificationsEnabled: Boolean = true,
+    val soundEffectsEnabled: Boolean = true,
+    val makerUiConfig: MakerUiConfig = MakerUiConfig(),
+    val statusFeedbackMessage: String? = null,
     val isOnline: Boolean = true,
     val isSyncing: Boolean = false,
     val syncFeedbackMessage: String? = null,
@@ -75,13 +89,17 @@ data class UdvabonUiState(
     val users: List<UserAccount> = emptyList(),
     val mediaItems: List<MediaContent> = emptyList(),
     val lyrics: List<LyricItem> = emptyList(),
+    val dramas: List<DramaItem> = emptyList(),
     val offlineLyricIds: Set<String> = emptySet(),
     val offlineSavedLyrics: List<LyricItem> = emptyList(),
     val readNoticeIds: Set<String> = emptySet(),
     val notices: List<NoticeItem> = emptyList(),
     val latestNoticeBanner: NoticeItem? = null,
     val chats: List<ChatMessage> = emptyList(),
+    val unreadChatIds: Set<String> = emptySet(),
+    val latestMessageBanner: ChatMessage? = null,
     val selectedChatChannel: ChatChannel = ChatChannel.KISHOR,
+    val fullscreenMedia: MediaContent? = null,
     val applications: List<ApplicationLetter> = emptyList(),
     val complaints: List<ComplaintSuggestion> = emptyList(),
     val orgConfigState: OrgConfigState = OrgConfigState(
@@ -90,14 +108,21 @@ data class UdvabonUiState(
         hasDirector = false
     ),
     val searchQuery: String = "",
+    val lyricSearchQuery: String = "",
+    val dramaSearchQuery: String = "",
     val selectedCategory: ContentCategory = ContentCategory.ALL,
     val selectedSubCategory: SongSubCategory = SongSubCategory.ALL,
     val isLyricsDirectoryOpen: Boolean = false,
     val openedLyricId: String? = null,
+    val isDramasDirectoryOpen: Boolean = false,
+    val openedDramaId: String? = null,
+    val isProgramPrepChatOpen: Boolean = false,
+    val isProgramPrepManagerOpen: Boolean = false,
     val isOfficialInboxOpen: Boolean = false,
     val isDirectorPanelOpen: Boolean = false,
     val isSecretariatManagerOpen: Boolean = false,
     val isPopupManagerOpen: Boolean = false,
+    val isAppMakerStudioOpen: Boolean = false,
     val isPopupDismissedByUser: Boolean = false
 ) {
     val orgSettings: OrgSettings
@@ -114,12 +139,36 @@ data class UdvabonUiState(
     val activeUser: UserAccount?
         get() = ownUser
 
-    val hasActiveDirector: Boolean
-        get() = orgConfigState.hasDirector ||
-            users.any { it.role == UserRole.DIRECTOR && it.status == AccountStatus.ACTIVE }
+    val isCurrentUserFixedDirector: Boolean
+        get() = isPermanentDirectorEmail(authenticatedEmail)
+
+    val isDirector: Boolean
+        get() = activeUser?.status == AccountStatus.ACTIVE &&
+            activeUser?.role?.isDirector == true &&
+            isCurrentUserFixedDirector
+
+    val isAppMaker: Boolean
+        get() = activeUser?.status == AccountStatus.ACTIVE &&
+            isAppMakerEmail(authenticatedEmail)
+
+    val canManageSecretariat: Boolean
+        get() = activeUser?.status == AccountStatus.ACTIVE &&
+            (isDirector || activeUser?.role == UserRole.ASSISTANT_DIRECTOR)
+
+    val canAddContentAndLyrics: Boolean
+        get() = activeUser?.status == AccountStatus.ACTIVE &&
+            (isDirector || activeUser?.role == UserRole.ASSISTANT_DIRECTOR)
+
+    val activeUserIsOfficial: Boolean
+        get() = activeUser?.status == AccountStatus.ACTIVE &&
+            (isDirector || (activeUser?.role?.isOfficial == true && activeUser?.role != UserRole.DIRECTOR))
 
     val currentDirector: UserAccount?
-        get() = users.firstOrNull { it.role == UserRole.DIRECTOR && it.status == AccountStatus.ACTIVE }
+        get() = users.firstOrNull {
+            it.role == UserRole.DIRECTOR &&
+                it.status == AccountStatus.ACTIVE &&
+                isPermanentDirectorEmail(it.gmail)
+        } ?: users.firstOrNull { it.role == UserRole.DIRECTOR && it.status == AccountStatus.ACTIVE }
 
     val officials: List<UserAccount>
         get() = users
@@ -137,32 +186,51 @@ data class UdvabonUiState(
             .filter { it.status == AccountStatus.ACTIVE && it.isSecretariat }
             .sortedBy { it.highestPriorityRole.hierarchyRank }
 
+    val canAccessProgramPrep: Boolean
+        get() = activeUser?.status == AccountStatus.ACTIVE &&
+            (isDirector || activeUser?.isProgramPrepMember == true)
+
+    val programPrepMembers: List<UserAccount>
+        get() = users
+            .filter {
+                it.status == AccountStatus.ACTIVE &&
+                    (it.isProgramPrepMember || (it.role == UserRole.DIRECTOR && isPermanentDirectorEmail(it.gmail)))
+            }
+            .sortedBy { it.highestPriorityRole.hierarchyRank }
+
     val visibleNoticesForActiveUser: List<NoticeItem>
         get() {
-            val isOfficial = activeUser?.role?.isOfficial == true
+            val isOfficial = activeUserIsOfficial
             return notices.filter { it.audience == NoticeAudience.ALL || isOfficial }
         }
 
     val visibleLatestNoticeBanner: NoticeItem?
         get() {
-            val isOfficial = activeUser?.role?.isOfficial == true
+            val isOfficial = activeUserIsOfficial
             return latestNoticeBanner?.takeIf { it.audience == NoticeAudience.ALL || isOfficial }
         }
 
     val unreadNoticeCount: Int
         get() = visibleNoticesForActiveUser.count { !it.isRead }
 
+    val unreadChatCount: Int
+        get() = unreadChatIds.size
+
+    val unreadProgramPrepCount: Int
+        get() = chats.count { it.id in unreadChatIds && it.effectiveChannel == ChatChannel.PROGRAM_PREP }
+
     fun visibleChatChannelsFor(user: UserAccount?): List<ChatChannel> {
         if (user == null) return emptyList()
-        val wingChannels = if (user.role.isOfficial) {
+        val isEffOfficial = user.role.isOfficial && (user.role != UserRole.DIRECTOR || isDirector)
+        val wingChannels = if (isEffOfficial) {
             listOf(ChatChannel.SHISHU, ChatChannel.KISHOR)
         } else {
             listOf(if (user.wing == Wing.SHISHU) ChatChannel.SHISHU else ChatChannel.KISHOR)
         }
-        return if (user.isSecretariat) {
-            wingChannels + ChatChannel.SECRETARIAT
-        } else {
-            wingChannels
+        return buildList {
+            addAll(wingChannels)
+            if (user.isSecretariat) add(ChatChannel.SECRETARIAT)
+            if (isDirector || user.isProgramPrepMember) add(ChatChannel.PROGRAM_PREP)
         }
     }
 
@@ -186,10 +254,10 @@ data class UdvabonUiState(
             complaints.count { it.status == "OPEN" }
 
     val isInitialSetupMode: Boolean
-        get() = !orgSettings.initialSetupComplete || !hasActiveDirector
+        get() = !orgSettings.initialSetupComplete
 
     fun canRegisterOfficialDirectly(role: UserRole): Boolean {
-        if (role == UserRole.DIRECTOR) return !hasActiveDirector
+        if (role == UserRole.DIRECTOR) return isCurrentUserFixedDirector
         if (!role.isOfficial) return true
         return !orgSettings.initialSetupComplete && role !in occupiedActiveRoles
     }
@@ -200,7 +268,8 @@ private data class ActiveSessionScope(
     val status: AccountStatus?,
     val isOfficial: Boolean,
     val wing: Wing?,
-    val isSecretariat: Boolean
+    val isSecretariat: Boolean,
+    val isProgramPrepMember: Boolean
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -210,7 +279,8 @@ class UdvabonViewModel(
     authenticatedEmail: String = "",
     authenticatedDisplayName: String = "",
     private val repository: UdvabonCloudRepository,
-    private val prefsStore: PreferencesStore = PreferencesStore(application)
+    private val prefsStore: PreferencesStore = PreferencesStore(application),
+    private val soundPlayer: SoundEffectsPlayer = AndroidSoundEffectsPlayer(application)
 ) : AndroidViewModel(application) {
 
     private val database = UdvabonDatabase.getInstance(application)
@@ -220,6 +290,8 @@ class UdvabonViewModel(
 
     private val knownNoticeIds = mutableSetOf<String>()
     private var initialNoticesSeeded = false
+    private val knownChatIds = mutableSetOf<String>()
+    private var initialChatsSeeded = false
 
     private val _domainState = MutableStateFlow(
         UdvabonUiState(
@@ -230,6 +302,10 @@ class UdvabonViewModel(
         )
     )
     val uiState: StateFlow<UdvabonUiState> = _domainState.asStateFlow()
+
+    private fun playSound(effect: AppSoundEffect) {
+        soundPlayer.play(effect, _domainState.value.soundEffectsEnabled)
+    }
 
     init {
         viewModelScope.launch {
@@ -246,6 +322,8 @@ class UdvabonViewModel(
                         language = prefs.language,
                         themeOption = prefs.themeOption,
                         notificationsEnabled = prefs.notificationsEnabled,
+                        soundEffectsEnabled = prefs.soundEffectsEnabled,
+                        makerUiConfig = prefs.makerUiConfig,
                         readNoticeIds = prefs.readNoticeIds,
                         notices = state.notices.map { it.copy(isRead = it.id in prefs.readNoticeIds) },
                         orgConfigState = state.orgConfigState.copy(
@@ -325,12 +403,14 @@ class UdvabonViewModel(
         val sessionScopeFlow = _domainState
             .map { state ->
                 val own = state.ownUser
+                val effOfficial = state.activeUserIsOfficial
                 ActiveSessionScope(
                     uid = state.currentUserId,
                     status = own?.status,
-                    isOfficial = own?.role?.isOfficial == true,
+                    isOfficial = effOfficial,
                     wing = own?.wing,
-                    isSecretariat = own?.isSecretariat == true
+                    isSecretariat = own?.isSecretariat == true,
+                    isProgramPrepMember = (own?.isProgramPrepMember == true) || state.isDirector
                 )
             }
             .distinctUntilChanged()
@@ -382,18 +462,32 @@ class UdvabonViewModel(
 
         sessionScopeFlow
             .flatMapLatest { scope ->
+                if (scope.status == AccountStatus.ACTIVE) repository.observeDramas()
+                else flowOf(Result.success(emptyList()))
+            }
+            .onEach { result ->
+                result.onSuccess { dramas -> _domainState.update { it.copy(dramas = dramas) } }
+                    .onFailure { err -> _domainState.update { it.copy(errorMessage = err.message) } }
+            }
+            .launchIn(viewModelScope)
+
+        sessionScopeFlow
+            .flatMapLatest { scope ->
                 if (scope.status == AccountStatus.ACTIVE) repository.observeNotices(scope.isOfficial)
                 else flowOf(Result.success(emptyList()))
             }
             .onEach { result ->
                 result.onSuccess { rawNotices ->
+                    val isActiveSession = _domainState.value.activeUser?.status == AccountStatus.ACTIVE
                     val readIds = _domainState.value.readNoticeIds
                     val hydrated = rawNotices.map { it.copy(isRead = it.id in readIds) }
-                    val newestIncoming = if (initialNoticesSeeded) {
+                    val newestIncoming = if (isActiveSession && initialNoticesSeeded) {
                         hydrated.firstOrNull { it.id !in knownNoticeIds && !it.isRead }
                     } else null
-                    knownNoticeIds.addAll(hydrated.map { it.id })
-                    initialNoticesSeeded = true
+                    if (isActiveSession) {
+                        knownNoticeIds.addAll(hydrated.map { it.id })
+                        initialNoticesSeeded = true
+                    }
 
                     _domainState.update { state ->
                         state.copy(
@@ -401,11 +495,14 @@ class UdvabonViewModel(
                             latestNoticeBanner = newestIncoming ?: state.latestNoticeBanner
                         )
                     }
-                    if (newestIncoming != null && _domainState.value.notificationsEnabled) {
-                        val lang = _domainState.value.language
-                        val t = if (lang == AppLanguage.BN) newestIncoming.titleBn else newestIncoming.titleEn
-                        val b = if (lang == AppLanguage.BN) newestIncoming.bodyBn else newestIncoming.bodyEn
-                        NoticeNotifier.showNoticeNotification(getApplication(), t, b)
+                    if (newestIncoming != null) {
+                        playSound(AppSoundEffect.CHAT_POP)
+                        if (_domainState.value.notificationsEnabled) {
+                            val lang = _domainState.value.language
+                            val t = if (lang == AppLanguage.BN) newestIncoming.titleBn else newestIncoming.titleEn
+                            val b = if (lang == AppLanguage.BN) newestIncoming.bodyBn else newestIncoming.bodyEn
+                            NoticeNotifier.showNoticeNotification(getApplication(), t, b)
+                        }
                     }
                 }.onFailure { err ->
                     _domainState.update { it.copy(errorMessage = err.message) }
@@ -424,6 +521,7 @@ class UdvabonViewModel(
                             add(if (scope.wing == Wing.SHISHU) ChatChannel.SHISHU else ChatChannel.KISHOR)
                         }
                         if (scope.isSecretariat) add(ChatChannel.SECRETARIAT)
+                        if (scope.isProgramPrepMember) add(ChatChannel.PROGRAM_PREP)
                     }
                     repository.observeChats(channels, scope.uid)
                 } else {
@@ -431,8 +529,55 @@ class UdvabonViewModel(
                 }
             }
             .onEach { result ->
-                result.onSuccess { msgs -> _domainState.update { it.copy(chats = msgs) } }
-                    .onFailure { err -> _domainState.update { it.copy(errorMessage = err.message) } }
+                result.onSuccess { msgs ->
+                    val stateNow = _domainState.value
+                    val isActiveSession = stateNow.activeUser?.status == AccountStatus.ACTIVE
+                    val incomingFromOthers = if (isActiveSession && initialChatsSeeded) {
+                        msgs.filter { msg ->
+                            msg.id !in knownChatIds && msg.senderId != currentUserId
+                        }
+                    } else emptyList()
+
+                    val unreadIncoming = incomingFromOthers.filter { msg ->
+                        val ch = msg.effectiveChannel
+                        val viewingProgramPrep = ch == ChatChannel.PROGRAM_PREP && stateNow.isProgramPrepChatOpen
+                        val viewingChatTab = stateNow.activeTab == BottomTab.CHAT &&
+                            stateNow.effectiveChatChannelFor(stateNow.activeUser) == ch
+                        !viewingProgramPrep && !viewingChatTab
+                    }
+                    val playPop = incomingFromOthers.any { it.effectiveChannel == ChatChannel.PROGRAM_PREP } ||
+                        unreadIncoming.isNotEmpty()
+                    val newestBannerMsg = unreadIncoming.maxByOrNull { it.createdAtMillis }
+
+                    if (isActiveSession) {
+                        knownChatIds.addAll(msgs.map { it.id })
+                        initialChatsSeeded = true
+                    }
+
+                    val existingMsgIds = msgs.map { it.id }.toSet()
+                    _domainState.update { state ->
+                        val prunedUnread = state.unreadChatIds.filter { it in existingMsgIds }.toSet()
+                        state.copy(
+                            chats = msgs,
+                            unreadChatIds = prunedUnread + unreadIncoming.map { it.id },
+                            latestMessageBanner = newestBannerMsg ?: state.latestMessageBanner
+                        )
+                    }
+
+                    if (playPop) {
+                        playSound(AppSoundEffect.CHAT_POP)
+                    }
+                    if (newestBannerMsg != null && stateNow.notificationsEnabled) {
+                        val channelLabel = com.example.i18n.stringsFor(stateNow.language)
+                            .chatChannelName(newestBannerMsg.effectiveChannel)
+                        NoticeNotifier.showMessageNotification(
+                            context = getApplication(),
+                            senderName = newestBannerMsg.senderName,
+                            channelTitle = channelLabel,
+                            body = newestBannerMsg.text.ifBlank { "New attachment" }
+                        )
+                    }
+                }.onFailure { err -> _domainState.update { it.copy(errorMessage = err.message) } }
             }
             .launchIn(viewModelScope)
 
@@ -467,6 +612,10 @@ class UdvabonViewModel(
         _domainState.update { it.copy(errorMessage = null) }
     }
 
+    fun clearStatusFeedback() {
+        _domainState.update { it.copy(statusFeedbackMessage = null) }
+    }
+
     fun toggleLanguage() {
         val next = if (_domainState.value.language == AppLanguage.BN) AppLanguage.EN else AppLanguage.BN
         _domainState.update { it.copy(language = next) }
@@ -488,18 +637,56 @@ class UdvabonViewModel(
         viewModelScope.launch { prefsStore.setNotificationsEnabled(enabled) }
     }
 
-    fun selectTab(tab: BottomTab) {
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        val strings = com.example.i18n.stringsFor(_domainState.value.language)
+        val confirmation = if (enabled) strings.soundEffectsTurnedOnToast else strings.soundEffectsTurnedOffToast
         _domainState.update {
             it.copy(
+                soundEffectsEnabled = enabled,
+                statusFeedbackMessage = confirmation
+            )
+        }
+        viewModelScope.launch { prefsStore.setSoundEffectsEnabled(enabled) }
+        if (enabled) {
+            soundPlayer.play(AppSoundEffect.SUCCESS, true)
+        }
+    }
+
+    fun selectTab(tab: BottomTab) {
+        _domainState.update { state ->
+            val currentChannel = state.effectiveChatChannelFor(state.activeUser)
+            val remainingUnread = if (tab == BottomTab.CHAT) {
+                val idsInChannel = state.chats
+                    .filter { it.effectiveChannel == currentChannel }
+                    .map { it.id }
+                    .toSet()
+                state.unreadChatIds - idsInChannel
+            } else state.unreadChatIds
+            val nextMsgBanner = if (tab == BottomTab.CHAT && state.latestMessageBanner?.effectiveChannel == currentChannel) {
+                null
+            } else state.latestMessageBanner
+            state.copy(
                 activeTab = tab,
+                unreadChatIds = remainingUnread,
+                latestMessageBanner = nextMsgBanner,
                 isLyricsDirectoryOpen = false,
-                openedLyricId = null
+                openedLyricId = null,
+                isDramasDirectoryOpen = false,
+                openedDramaId = null
             )
         }
     }
 
     fun setSearchQuery(query: String) {
         _domainState.update { it.copy(searchQuery = query) }
+    }
+
+    fun setLyricSearchQuery(query: String) {
+        _domainState.update { it.copy(lyricSearchQuery = query) }
+    }
+
+    fun setDramaSearchQuery(query: String) {
+        _domainState.update { it.copy(dramaSearchQuery = query) }
     }
 
     fun selectCategory(category: ContentCategory) {
@@ -516,11 +703,57 @@ class UdvabonViewModel(
     }
 
     fun openLyricsDirectory(open: Boolean) {
-        _domainState.update { it.copy(isLyricsDirectoryOpen = open, openedLyricId = null) }
+        _domainState.update {
+            it.copy(
+                isLyricsDirectoryOpen = open,
+                openedLyricId = null,
+                isDramasDirectoryOpen = false,
+                openedDramaId = null
+            )
+        }
     }
 
     fun openLyricDetail(lyricId: String?) {
         _domainState.update { it.copy(openedLyricId = lyricId) }
+    }
+
+    fun openDramasDirectory(open: Boolean) {
+        _domainState.update {
+            it.copy(
+                isDramasDirectoryOpen = open,
+                openedDramaId = null,
+                isLyricsDirectoryOpen = false,
+                openedLyricId = null
+            )
+        }
+    }
+
+    fun openDramaDetail(dramaId: String?) {
+        _domainState.update { it.copy(openedDramaId = dramaId) }
+    }
+
+    fun openProgramPrepChat(open: Boolean) {
+        _domainState.update { state ->
+            val nextUnread = if (open) {
+                val prepIds = state.chats
+                    .filter { it.effectiveChannel == ChatChannel.PROGRAM_PREP }
+                    .map { it.id }
+                    .toSet()
+                state.unreadChatIds - prepIds
+            } else state.unreadChatIds
+            val nextBanner = if (open && state.latestMessageBanner?.effectiveChannel == ChatChannel.PROGRAM_PREP) {
+                null
+            } else state.latestMessageBanner
+            state.copy(
+                isProgramPrepChatOpen = open,
+                unreadChatIds = nextUnread,
+                latestMessageBanner = nextBanner
+            )
+        }
+    }
+
+    fun openProgramPrepManager(open: Boolean) {
+        _domainState.update { it.copy(isProgramPrepManagerOpen = open) }
     }
 
     fun openOfficialInbox(open: Boolean) {
@@ -539,6 +772,66 @@ class UdvabonViewModel(
         _domainState.update { it.copy(isPopupManagerOpen = open) }
     }
 
+    fun openFullscreenVideo(media: MediaContent?) {
+        _domainState.update { it.copy(fullscreenMedia = media) }
+    }
+
+    fun openAppMakerStudio(open: Boolean) {
+        if (open && !uiState.value.isAppMaker) return
+        _domainState.update { it.copy(isAppMakerStudioOpen = open) }
+    }
+
+    fun updateMakerUiConfig(config: MakerUiConfig) {
+        if (!uiState.value.isAppMaker) return
+        val clamped = config.copy(fontScale = config.fontScale.coerceIn(0.85f, 1.20f))
+        _domainState.update { it.copy(makerUiConfig = clamped) }
+        viewModelScope.launch { prefsStore.setMakerUiConfig(clamped) }
+        playSound(AppSoundEffect.SUCCESS)
+    }
+
+    fun resetMakerUiConfig() {
+        if (!uiState.value.isAppMaker) return
+        val strings = com.example.i18n.stringsFor(_domainState.value.language)
+        _domainState.update {
+            it.copy(
+                makerUiConfig = MakerUiConfig(),
+                statusFeedbackMessage = strings.makerResetConfirm
+            )
+        }
+        viewModelScope.launch { prefsStore.resetMakerUiConfig() }
+        playSound(AppSoundEffect.SUCCESS)
+    }
+
+    fun triggerSoundEffectPreview(effect: AppSoundEffect) {
+        soundPlayer.play(effect, _domainState.value.soundEffectsEnabled)
+    }
+
+    fun triggerLocalTestNotification() {
+        if (!uiState.value.isAppMaker) return
+        val state = _domainState.value
+        val strings = com.example.i18n.stringsFor(state.language)
+        playSound(AppSoundEffect.CHAT_POP)
+        NoticeNotifier.showMessageNotification(
+            context = getApplication(),
+            senderName = strings.appMakerBadge,
+            channelTitle = strings.programPrepChatTitle,
+            body = if (state.language == AppLanguage.BN) {
+                "লোকাল নোটিফিকেশন ও অ্যালার্ট সিস্টেম সঠিকভাবে কাজ করছে ✓"
+            } else {
+                "Local message & notice alert pipeline is active ✓"
+            }
+        )
+        _domainState.update {
+            it.copy(
+                statusFeedbackMessage = if (state.language == AppLanguage.BN) {
+                    "টেস্ট নোটিফিকেশন পাঠানো হয়েছে ✓"
+                } else {
+                    "Preview notification triggered ✓"
+                }
+            )
+        }
+    }
+
     fun dismissPopup() {
         _domainState.update { it.copy(isPopupDismissedByUser = true) }
     }
@@ -555,6 +848,30 @@ class UdvabonViewModel(
         _domainState.update { it.copy(latestNoticeBanner = null) }
     }
 
+    fun dismissMessageBanner() {
+        _domainState.update { it.copy(latestMessageBanner = null) }
+    }
+
+    fun openMessageFromBanner(message: ChatMessage) {
+        val channel = message.effectiveChannel
+        if (channel == ChatChannel.PROGRAM_PREP && uiState.value.canAccessProgramPrep) {
+            openProgramPrepChat(true)
+        } else {
+            _domainState.update { state ->
+                val idsInChannel = state.chats
+                    .filter { it.effectiveChannel == channel }
+                    .map { it.id }
+                    .toSet()
+                state.copy(
+                    activeTab = BottomTab.CHAT,
+                    selectedChatChannel = channel,
+                    unreadChatIds = state.unreadChatIds - idsInChannel,
+                    latestMessageBanner = null
+                )
+            }
+        }
+    }
+
     fun clearSyncFeedback() {
         _domainState.update { it.copy(syncFeedbackMessage = null) }
     }
@@ -562,7 +879,20 @@ class UdvabonViewModel(
     fun selectChatChannel(channel: ChatChannel) {
         val active = uiState.value.activeUser
         if (active == null || channel in uiState.value.visibleChatChannelsFor(active)) {
-            _domainState.update { it.copy(selectedChatChannel = channel) }
+            _domainState.update { state ->
+                val idsInChannel = state.chats
+                    .filter { it.effectiveChannel == channel }
+                    .map { it.id }
+                    .toSet()
+                val nextBanner = if (state.latestMessageBanner?.effectiveChannel == channel) {
+                    null
+                } else state.latestMessageBanner
+                state.copy(
+                    selectedChatChannel = channel,
+                    unreadChatIds = state.unreadChatIds - idsInChannel,
+                    latestMessageBanner = nextBanner
+                )
+            }
         }
     }
 
@@ -573,6 +903,7 @@ class UdvabonViewModel(
         fatherName: String = "",
         motherName: String = "",
         mobile: String,
+        bloodGroup: String = "",
         address: String = "",
         presentAddress: StructuredAddress = StructuredAddress(),
         permanentAddress: StructuredAddress = StructuredAddress(),
@@ -588,7 +919,11 @@ class UdvabonViewModel(
         requestedCustomPosts: List<CustomOfficialPost> = emptyList()
     ): UserAccount? {
         val state = _domainState.value
+        val isFixedDirector = state.isCurrentUserFixedDirector
         val combinedBuiltInInput = buildList {
+            if (isFixedDirector) {
+                add(UserRole.DIRECTOR)
+            }
             if (requestedRole != UserRole.CUSTOM_OFFICIAL && requestedRole != UserRole.STUDENT) {
                 add(requestedRole)
             }
@@ -600,13 +935,14 @@ class UdvabonViewModel(
             addAll(requestedCustomPosts)
         }.distinctBy { it.id }
 
-        if (UserRole.DIRECTOR in combinedBuiltInInput && state.hasActiveDirector) {
+        if (UserRole.DIRECTOR in combinedBuiltInInput && !isFixedDirector) {
+            playSound(AppSoundEffect.ERROR)
             _domainState.update {
                 it.copy(
                     errorMessage = if (it.language == AppLanguage.BN) {
-                        "পরিচালক পদটি ইতিমধ্যে নির্ধারিত রয়েছে।"
+                        "পরিচালক পদটি স্থায়ীভাবে নির্ধারিত — শুধুমাত্র নির্ধারিত পরিচালক অ্যাকাউন্ট এই পদে থাকতে পারবেন।"
                     } else {
-                        "A Director already exists."
+                        "Director role is permanently assigned to the fixed Director email."
                     }
                 )
             }
@@ -625,14 +961,14 @@ class UdvabonViewModel(
             combinedBuiltInInput.filter { it != UserRole.DIRECTOR }.none { it in state.occupiedActiveRoles } &&
                 combinedCustomPosts.none { it.id in state.occupiedCustomPostIds }
 
-        val isFirstDirectorOnboarding = highestRequestedRole == UserRole.DIRECTOR && !state.hasActiveDirector
+        val isDirectorOnboarding = isFixedDirector
         val isInitialOfficialDirect = highestRequestedRole.isOfficial &&
             highestRequestedRole != UserRole.DIRECTOR &&
             !state.orgSettings.initialSetupComplete &&
             allRequestedSlotsUnoccupied
 
         val status = when {
-            isFirstDirectorOnboarding -> AccountStatus.ACTIVE
+            isDirectorOnboarding -> AccountStatus.ACTIVE
             isInitialOfficialDirect -> AccountStatus.ACTIVE
             highestRequestedRole.isOfficial -> AccountStatus.PENDING_APPROVAL
             else -> AccountStatus.ACTIVE
@@ -642,14 +978,22 @@ class UdvabonViewModel(
         val activeCustomList = if (status == AccountStatus.ACTIVE) combinedCustomPosts else emptyList()
         val activePrimaryCustom = activeCustomList.firstOrNull()
 
+        val generatedMemberId = generateNextMemberId(
+            existingIds = state.users.map { it.memberId },
+            wing = wing,
+            isOfficial = assignedRole.isOfficial || highestRequestedRole.isOfficial
+        )
+
         val resolvedSummaryAddress = presentAddress.formatted().ifBlank { address.trim() }
-        val resolvedGmail = gmail.trim().ifBlank { state.authenticatedEmail }
+        val resolvedGmail = state.authenticatedEmail.trim().ifBlank { gmail.trim() }
         val newUser = UserAccount(
             id = currentUserId,
             fullName = fullName.trim(),
             fatherName = fatherName.trim(),
             motherName = motherName.trim(),
             mobile = mobile.trim(),
+            bloodGroup = bloodGroup.trim(),
+            memberId = generatedMemberId,
             address = resolvedSummaryAddress,
             presentAddress = presentAddress,
             permanentAddress = permanentAddress,
@@ -672,28 +1016,31 @@ class UdvabonViewModel(
             requestedAdditionalRoles = extraRequestedBuiltIn,
             requestedAdditionalCustomPosts = combinedCustomPosts,
             status = status,
-            isSecretariat = isFirstDirectorOnboarding
+            isSecretariat = isDirectorOnboarding,
+            isProgramPrepMember = false
         )
 
         viewModelScope.launch {
             _domainState.update { it.copy(isMutating = true, errorMessage = null) }
             val result = repository.registerUser(
                 user = newUser,
-                isFirstDirectorOnboarding = isFirstDirectorOnboarding,
+                isDirectorOnboarding = isDirectorOnboarding,
                 orgConfigState = state.orgConfigState
             )
             _domainState.update { it.copy(isMutating = false) }
             result.onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertUser", newUser)
-                if (isFirstDirectorOnboarding) {
+                if (isDirectorOnboarding) {
                     publishAutoNotice(
-                        titleBn = "নতুন পরিচালক দায়িত্ব গ্রহণ",
-                        titleEn = "First Director Account Activated",
-                        bodyBn = "${newUser.fullName} উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)-এর পরিচালক হিসেবে দায়িত্ব গ্রহণ করেছেন।",
-                        bodyEn = "${newUser.fullName} has been registered as the Director of USSS."
+                        titleBn = "পরিচালক দায়িত্ব গ্রহণ",
+                        titleEn = "Director Account Activated",
+                        bodyBn = "${newUser.fullName} উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ-এর পরিচালক হিসেবে দায়িত্ব গ্রহণ করেছেন।",
+                        bodyEn = "${newUser.fullName} has activated the Director account of Udvabon."
                     )
                 }
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -701,8 +1048,7 @@ class UdvabonViewModel(
     }
 
     fun setInitialSetupComplete(complete: Boolean) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val updated = uiState.value.orgSettings.copy(initialSetupComplete = complete)
         persistOrgSettings(updated)
     }
@@ -710,8 +1056,7 @@ class UdvabonViewModel(
     // ---- Director Controls & Official Inbox ----
 
     fun respondToOfficialRegistration(userId: String, approveYes: Boolean) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val user = uiState.value.users.firstOrNull { it.id == userId } ?: return
 
         val reqBuiltIns = user.requestedBuiltInRoles().filter { it != UserRole.STUDENT }
@@ -724,7 +1069,11 @@ class UdvabonViewModel(
         val firstCustom = reqCustoms.firstOrNull()
 
         val updated = if (approveYes) {
+            val ensuredId = if (user.memberId.isBlank() || !user.memberId.startsWith("UD-a", ignoreCase = true)) {
+                generateNextMemberId(uiState.value.users.map { it.memberId }, user.wing, isOfficial = true)
+            } else user.memberId
             user.copy(
+                memberId = ensuredId,
                 role = topRole,
                 additionalRoles = extraRoles,
                 additionalCustomPosts = reqCustoms,
@@ -748,6 +1097,7 @@ class UdvabonViewModel(
 
         viewModelScope.launch {
             repository.updateUserWithRoster(updated, cleared).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertUser", updated)
                 if (approveYes) {
                     val customTitleBn = updated.displayPostTitle(AppLanguage.BN)
@@ -768,6 +1118,7 @@ class UdvabonViewModel(
                     )
                 }
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -775,7 +1126,7 @@ class UdvabonViewModel(
 
     fun suspendUser(userId: String, days: Int, reason: String) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector || userId == actor.id) return
+        if (!uiState.value.isDirector || userId == actor.id) return
         val target = uiState.value.users.firstOrNull { it.id == userId } ?: return
         val until = System.currentTimeMillis() + days.coerceAtLeast(1) * 86_400_000L
         val updated = target.copy(
@@ -786,16 +1137,17 @@ class UdvabonViewModel(
         val cleared = if (updated.suspensionReason == null) setOf("suspensionReason") else emptySet()
         viewModelScope.launch {
             repository.updateUserWithRoster(updated, cleared).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertUser", updated)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
     }
 
     fun unsuspendUser(userId: String) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val target = uiState.value.users.firstOrNull { it.id == userId } ?: return
         val updated = target.copy(
             status = AccountStatus.ACTIVE,
@@ -807,8 +1159,10 @@ class UdvabonViewModel(
                 updated,
                 setOf("suspendedUntilMillis", "suspensionReason")
             ).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertUser", updated)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -816,11 +1170,13 @@ class UdvabonViewModel(
 
     fun deleteUser(userId: String) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector || userId == actor.id) return
+        if (!uiState.value.isDirector || userId == actor.id) return
         viewModelScope.launch {
             repository.deleteUserAccount(userId).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("deleteUser", mapOf("id" to userId))
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -840,7 +1196,7 @@ class UdvabonViewModel(
         customPosts: List<CustomOfficialPost>
     ) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val target = uiState.value.users.firstOrNull { it.id == userId } ?: return
         val isSelfDirector = userId == actor.id
 
@@ -865,7 +1221,16 @@ class UdvabonViewModel(
         val extraBuiltIn = cleanBuiltIn.filter { it != primaryRole }
         val primaryCustom = cleanCustom.firstOrNull()
 
+        val updatedMemberId = if (target.memberId.isBlank()) {
+            generateNextMemberId(
+                uiState.value.users.map { it.memberId },
+                target.wing,
+                isOfficial = primaryRole.isOfficial
+            )
+        } else target.memberId
+
         val updated = target.copy(
+            memberId = updatedMemberId,
             role = primaryRole,
             requestedRole = primaryRole,
             additionalRoles = extraBuiltIn,
@@ -884,6 +1249,7 @@ class UdvabonViewModel(
 
         viewModelScope.launch {
             repository.updateUserWithRoster(updated, cleared).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertUser", updated)
                 val allPostLabelsBn = updated.displayPostTitle(AppLanguage.BN)
                 val allPostLabelsEn = updated.displayPostTitle(AppLanguage.EN)
@@ -902,6 +1268,70 @@ class UdvabonViewModel(
                     }
                 )
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun updateOwnProfile(
+        fullName: String,
+        fatherName: String,
+        motherName: String,
+        mobile: String,
+        bloodGroup: String,
+        presentAddress: StructuredAddress,
+        permanentAddress: StructuredAddress,
+        facebookLink: String,
+        dateOfBirth: String,
+        educationalInstitution: String,
+        photoUri: String?,
+        wing: Wing
+    ) {
+        val actor = uiState.value.activeUser ?: return
+        val resolvedSummary = presentAddress.formatted().ifBlank { actor.address }
+        val updated = actor.copy(
+            fullName = fullName.trim().ifBlank { actor.fullName },
+            fatherName = fatherName.trim(),
+            motherName = motherName.trim(),
+            mobile = mobile.trim().ifBlank { actor.mobile },
+            bloodGroup = bloodGroup.trim(),
+            address = resolvedSummary,
+            presentAddress = presentAddress,
+            permanentAddress = permanentAddress,
+            facebookLink = facebookLink.trim(),
+            dateOfBirth = dateOfBirth.trim(),
+            educationalInstitution = educationalInstitution.trim(),
+            photoUri = photoUri?.takeIf { it.isNotBlank() },
+            wing = wing
+        )
+        val cleared = if (updated.photoUri == null) setOf("photoUri") else emptySet()
+        viewModelScope.launch {
+            repository.updateUserWithRoster(updated, cleared).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertUser", updated)
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun updateUserMemberId(userId: String, newMemberId: String) {
+        if (!uiState.value.isDirector) return
+        val target = uiState.value.users.firstOrNull { it.id == userId } ?: return
+        val cleanId = newMemberId.trim()
+        if (cleanId.isBlank()) {
+            playSound(AppSoundEffect.ERROR)
+            return
+        }
+        val updated = target.copy(memberId = cleanId)
+        viewModelScope.launch {
+            repository.updateUserWithRoster(updated).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertUser", updated)
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -909,7 +1339,7 @@ class UdvabonViewModel(
 
     fun setSecretariatMember(userId: String, isMember: Boolean) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.canManageSecretariat) return
+        if (!uiState.value.canManageSecretariat) return
         val target = uiState.value.users.firstOrNull { it.id == userId } ?: return
         if (userId == actor.id && !isMember && _domainState.value.selectedChatChannel == ChatChannel.SECRETARIAT) {
             _domainState.update {
@@ -918,8 +1348,24 @@ class UdvabonViewModel(
         }
         viewModelScope.launch {
             repository.updateSecretariatMember(userId, isMember).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertUser", target.copy(isSecretariat = isMember))
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun setProgramPrepMember(userId: String, isMember: Boolean) {
+        if (!uiState.value.isDirector) return
+        val target = uiState.value.users.firstOrNull { it.id == userId } ?: return
+        viewModelScope.launch {
+            repository.updateProgramPrepMember(userId, isMember).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertUser", target.copy(isProgramPrepMember = isMember))
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -932,7 +1378,7 @@ class UdvabonViewModel(
         defaultWing: Wing = Wing.KISHOR
     ) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val cleanBn = titleBn.trim()
         val cleanEn = titleEn.trim()
         if (cleanBn.isBlank() && cleanEn.isBlank()) return
@@ -977,6 +1423,7 @@ class UdvabonViewModel(
 
         viewModelScope.launch {
             repository.saveOrgSettings(updatedOrg, changedUsers).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertOfficialPost", post)
                 changedUsers.forEach { pushSecondarySheetMutation("upsertUser", it) }
                 pushSecondarySheetMutation("updateSettings", updatedOrg)
@@ -989,14 +1436,14 @@ class UdvabonViewModel(
                     )
                 }
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
     }
 
     fun deleteCustomOfficialPost(postId: String) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val updatedOrg = uiState.value.orgSettings.copy(
             customOfficialPosts = uiState.value.orgSettings.customOfficialPosts.filterNot { it.id == postId }
         )
@@ -1043,56 +1490,12 @@ class UdvabonViewModel(
 
         viewModelScope.launch {
             repository.saveOrgSettings(updatedOrg, changedUsers).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("deleteOfficialPost", mapOf("id" to postId))
                 changedUsers.forEach { pushSecondarySheetMutation("upsertUser", it) }
                 pushSecondarySheetMutation("updateSettings", updatedOrg)
             }.onFailure { err ->
-                _domainState.update { it.copy(errorMessage = err.message) }
-            }
-        }
-    }
-
-    fun handoverDirector(targetUserId: String, outgoingNewRole: UserRole) {
-        val currentDirector = uiState.value.activeUser ?: return
-        if (!currentDirector.role.isDirector || targetUserId == currentDirector.id) return
-        val target = uiState.value.users.firstOrNull { it.id == targetUserId } ?: return
-
-        val updatedOutgoing = currentDirector.copy(
-            role = outgoingNewRole,
-            requestedRole = outgoingNewRole,
-            additionalRoles = emptyList(),
-            additionalCustomPosts = emptyList(),
-            customPostId = null,
-            customPostTitleBn = "",
-            customPostTitleEn = "",
-            requestedAdditionalRoles = emptyList(),
-            requestedAdditionalCustomPosts = emptyList(),
-            requestedCustomPostId = null,
-            requestedCustomPostTitleBn = "",
-            requestedCustomPostTitleEn = ""
-        )
-        val existingBuiltIn = target.activeBuiltInRoles().filter { it != UserRole.STUDENT && it != UserRole.DIRECTOR }
-        val updatedIncoming = target.copy(
-            role = UserRole.DIRECTOR,
-            requestedRole = UserRole.DIRECTOR,
-            additionalRoles = existingBuiltIn,
-            requestedAdditionalRoles = existingBuiltIn,
-            status = AccountStatus.ACTIVE
-        )
-
-        viewModelScope.launch {
-            repository.handoverDirector(updatedOutgoing, updatedIncoming).onSuccess {
-                pushSecondarySheetMutation("upsertUser", updatedOutgoing)
-                pushSecondarySheetMutation("upsertUser", updatedIncoming)
-                publishAutoNotice(
-                    titleBn = "পরিচালক দায়িত্ব হস্তান্তর বিজ্ঞপ্তি",
-                    titleEn = "Director Handover Announcement",
-                    bodyBn = "সাংগঠনিক সিদ্ধান্ত অনুযায়ী ${currentDirector.fullName} তাঁর পরিচালক পদের দায়িত্ব ${target.fullName}-এর নিকট হস্তান্তর করেছেন।",
-                    bodyEn = "${currentDirector.fullName} has handed over Director responsibilities to ${target.fullName}.",
-                    authorIdOverride = target.id,
-                    authorNameOverride = target.fullName
-                )
-            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1100,22 +1503,22 @@ class UdvabonViewModel(
 
     fun updateOrgLogo(logoUrl: String) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val clean = logoUrl.trim()
         val updated = uiState.value.orgSettings.copy(logoUrl = clean)
         persistOrgSettings(updated) {
             publishAutoNotice(
-                titleBn = "USSS লোগো পরিবর্তন করা হয়েছে",
-                titleEn = "USSS Logo Updated",
+                titleBn = "Udvabon লোগো পরিবর্তন করা হয়েছে",
+                titleEn = "Udvabon Logo Updated",
                 bodyBn = "পরিচালক ${actor.fullName} হোম স্ক্রিনের লোগো হালনাগাদ করেছেন।",
-                bodyEn = "Director ${actor.fullName} has updated the USSS Home logo."
+                bodyEn = "Director ${actor.fullName} has updated the Udvabon Home logo."
             )
         }
     }
 
     fun updateOrgCoverPhoto(coverUrl: String) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val clean = coverUrl.trim()
         val updated = uiState.value.orgSettings.copy(coverPhotoUrl = clean)
         persistOrgSettings(updated) {
@@ -1129,15 +1532,13 @@ class UdvabonViewModel(
     }
 
     fun updateAboutBannerImage(bannerUrl: String) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val updated = uiState.value.orgSettings.copy(aboutBannerImageUrl = bannerUrl.trim())
         persistOrgSettings(updated)
     }
 
     fun updateAboutContent(aboutContent: AboutContent) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val updated = uiState.value.orgSettings.copy(
             foundedYear = aboutContent.foundedYear.trim().ifBlank { uiState.value.orgSettings.foundedYear },
             aboutContent = aboutContent
@@ -1153,8 +1554,7 @@ class UdvabonViewModel(
         titleEn: String,
         url: String
     ) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val cleanUrl = url.trim()
         if (cleanUrl.isBlank()) return
         val current = uiState.value.orgSettings
@@ -1180,8 +1580,7 @@ class UdvabonViewModel(
         titleEn: String,
         url: String
     ) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val cleanUrl = url.trim()
         val cleanTitleBn = titleBn.trim()
         if (cleanUrl.isBlank() || (cleanTitleBn.isBlank() && titleEn.isBlank())) return
@@ -1204,9 +1603,70 @@ class UdvabonViewModel(
         }
     }
 
+    fun updateHomeLocation(locationBn: String, locationEn: String) {
+        if (!uiState.value.isDirector) return
+        val updated = uiState.value.orgSettings.copy(
+            locationBn = locationBn.trim(),
+            locationEn = locationEn.trim()
+        )
+        persistOrgSettings(updated)
+    }
+
+    fun updateTopicsSettings(
+        topicOverrides: Map<String, String>,
+        customTopics: List<CustomTopicItem>
+    ) {
+        if (!uiState.value.isDirector) return
+        val updated = uiState.value.orgSettings.copy(
+            topicOverrides = topicOverrides.filterValues { it.isNotBlank() },
+            customTopics = customTopics
+        )
+        persistOrgSettings(updated)
+    }
+
+    fun upsertSabekMember(
+        existingId: String?,
+        name: String,
+        postTitle: String,
+        mobile: String,
+        tenure: String,
+        note: String = ""
+    ) {
+        if (!uiState.value.isDirector) return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        val entry = SabekMember(
+            id = existingId ?: "sbk_${UUID.randomUUID().toString().take(8)}",
+            name = cleanName,
+            postTitle = postTitle.trim(),
+            mobile = mobile.trim(),
+            tenure = tenure.trim(),
+            note = note.trim()
+        )
+        val current = uiState.value.orgSettings.sabekMembers
+        val nextList = if (existingId != null && current.any { it.id == existingId }) {
+            current.map { if (it.id == existingId) entry else it }
+        } else {
+            current + entry
+        }
+        val updated = uiState.value.orgSettings.copy(sabekMembers = nextList)
+        persistOrgSettings(updated) {
+            pushSecondarySheetMutation("upsertSabek", entry)
+        }
+    }
+
+    fun deleteSabekMember(sabekId: String) {
+        if (!uiState.value.isDirector) return
+        val updated = uiState.value.orgSettings.copy(
+            sabekMembers = uiState.value.orgSettings.sabekMembers.filterNot { it.id == sabekId }
+        )
+        persistOrgSettings(updated) {
+            pushSecondarySheetMutation("deleteSabek", mapOf("id" to sabekId))
+        }
+    }
+
     fun deleteCustomLink(linkId: String) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val updated = uiState.value.orgSettings.copy(
             customLinks = uiState.value.orgSettings.customLinks.filterNot { it.id == linkId }
         )
@@ -1224,8 +1684,7 @@ class UdvabonViewModel(
         isIndefinite: Boolean,
         durationDays: Int
     ) {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val expires = if (isIndefinite) null else {
             System.currentTimeMillis() + durationDays.coerceAtLeast(1) * 86_400_000L
         }
@@ -1248,8 +1707,7 @@ class UdvabonViewModel(
     }
 
     fun disableActivePopup() {
-        val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isDirector) return
+        if (!uiState.value.isDirector) return
         val disabled = uiState.value.orgSettings.activePopup?.copy(isActive = false)
         val updatedSettings = uiState.value.orgSettings.copy(activePopup = disabled)
         _domainState.update { it.copy(isPopupManagerOpen = false) }
@@ -1264,9 +1722,11 @@ class UdvabonViewModel(
     ) {
         viewModelScope.launch {
             repository.saveOrgSettings(updated).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("updateSettings", updated)
                 afterSuccess?.invoke()
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1280,6 +1740,7 @@ class UdvabonViewModel(
                 offlineLyricDao.deleteLyricById(lyric.id)
             } else {
                 offlineLyricDao.insertLyric(OfflineLyricEntity.fromDomain(lyric))
+                playSound(AppSoundEffect.SUCCESS)
             }
         }
     }
@@ -1289,12 +1750,15 @@ class UdvabonViewModel(
         titleEn: String,
         category: ContentCategory,
         subCategory: SongSubCategory,
+        topicLabel: String = "",
         youtubeUrl: String,
         artistName: String,
+        composer: String = "",
+        performanceMode: PerformanceMode = PerformanceMode.SOLO,
         lyricsText: String
     ) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.canAddContentAndLyrics) return
+        if (!uiState.value.canAddContentAndLyrics) return
         val newLyricId = if (category == ContentCategory.SONG && lyricsText.isNotBlank()) {
             "lyr_${UUID.randomUUID().toString().take(8)}"
         } else null
@@ -1305,8 +1769,11 @@ class UdvabonViewModel(
                 titleBn = titleBn.trim(),
                 titleEn = titleEn.ifBlank { titleBn }.trim(),
                 subCategory = subCategory,
+                topicLabel = topicLabel.trim(),
                 lyricist = artistName.ifBlank { actor.fullName },
+                composer = composer.trim(),
                 singer = artistName.ifBlank { actor.fullName },
+                performanceMode = performanceMode,
                 lyricsText = lyricsText.trim(),
                 youtubeUrl = youtubeUrl.trim(),
                 addedByName = actor.fullName
@@ -1319,6 +1786,7 @@ class UdvabonViewModel(
             titleEn = titleEn.ifBlank { titleBn }.trim(),
             category = category,
             subCategory = subCategory,
+            topicLabel = topicLabel.trim(),
             youtubeUrl = youtubeUrl.trim(),
             lyricId = newLyricId,
             artistName = artistName.trim(),
@@ -1330,12 +1798,60 @@ class UdvabonViewModel(
                 repository.addLyric(lyric, actor.id).onSuccess {
                     pushSecondarySheetMutation("upsertLyric", lyric)
                 }.onFailure { err ->
+                    playSound(AppSoundEffect.ERROR)
                     _domainState.update { it.copy(errorMessage = err.message) }
                 }
             }
             repository.addMedia(media, actor.id).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertMedia", media)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun updateMediaItem(
+        mediaId: String,
+        titleBn: String,
+        titleEn: String,
+        category: ContentCategory,
+        subCategory: SongSubCategory,
+        topicLabel: String = "",
+        youtubeUrl: String,
+        artistName: String
+    ) {
+        if (!uiState.value.isDirector) return
+        val existing = uiState.value.mediaItems.firstOrNull { it.id == mediaId } ?: return
+        val updated = existing.copy(
+            titleBn = titleBn.trim().ifBlank { existing.titleBn },
+            titleEn = titleEn.trim().ifBlank { titleBn.trim() },
+            category = category,
+            subCategory = subCategory,
+            topicLabel = topicLabel.trim(),
+            youtubeUrl = youtubeUrl.trim(),
+            artistName = artistName.trim()
+        )
+        viewModelScope.launch {
+            repository.updateMedia(updated).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertMedia", updated)
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun deleteMediaItem(mediaId: String) {
+        if (!uiState.value.isDirector) return
+        viewModelScope.launch {
+            repository.deleteMedia(mediaId).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("deleteMedia", mapOf("id" to mediaId))
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1345,28 +1861,156 @@ class UdvabonViewModel(
         titleBn: String,
         titleEn: String,
         subCategory: SongSubCategory,
+        topicLabel: String = "",
         lyricist: String,
+        composer: String = "",
         singer: String,
+        performanceMode: PerformanceMode = PerformanceMode.SOLO,
         lyricsText: String,
         youtubeUrl: String?
     ) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.canAddContentAndLyrics) return
+        if (!uiState.value.canAddContentAndLyrics) return
         val lyric = LyricItem(
             id = "lyr_${UUID.randomUUID().toString().take(8)}",
             titleBn = titleBn.trim(),
             titleEn = titleEn.ifBlank { titleBn }.trim(),
             subCategory = subCategory,
+            topicLabel = topicLabel.trim(),
             lyricist = lyricist.ifBlank { actor.fullName },
+            composer = composer.trim(),
             singer = singer.ifBlank { "উদ্ভাবন শিল্পীগোষ্ঠী" },
+            performanceMode = performanceMode,
             lyricsText = lyricsText.trim(),
             youtubeUrl = youtubeUrl?.takeIf { it.isNotBlank() },
             addedByName = actor.fullName
         )
         viewModelScope.launch {
             repository.addLyric(lyric, actor.id).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertLyric", lyric)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun updateLyricItem(
+        lyricId: String,
+        titleBn: String,
+        titleEn: String,
+        subCategory: SongSubCategory,
+        topicLabel: String = "",
+        lyricist: String,
+        composer: String,
+        singer: String,
+        performanceMode: PerformanceMode,
+        lyricsText: String,
+        youtubeUrl: String?
+    ) {
+        if (!uiState.value.isDirector) return
+        val existing = uiState.value.lyrics.firstOrNull { it.id == lyricId } ?: return
+        val updated = existing.copy(
+            titleBn = titleBn.trim().ifBlank { existing.titleBn },
+            titleEn = titleEn.trim().ifBlank { titleBn.trim() },
+            subCategory = subCategory,
+            topicLabel = topicLabel.trim(),
+            lyricist = lyricist.trim(),
+            composer = composer.trim(),
+            singer = singer.trim(),
+            performanceMode = performanceMode,
+            lyricsText = lyricsText.trim(),
+            youtubeUrl = youtubeUrl?.trim()?.takeIf { it.isNotBlank() },
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.updateLyric(updated).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertLyric", updated)
+                if (lyricId in uiState.value.offlineLyricIds) {
+                    offlineLyricDao.insertLyric(OfflineLyricEntity.fromDomain(updated))
+                }
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun addDramaTheme(
+        titleBn: String,
+        titleEn: String,
+        topic: String,
+        characters: String,
+        themeText: String,
+        youtubeUrl: String?
+    ) {
+        val actor = uiState.value.activeUser ?: return
+        if (!uiState.value.canAddContentAndLyrics) return
+        val drama = DramaItem(
+            id = "drm_${UUID.randomUUID().toString().take(8)}",
+            titleBn = titleBn.trim(),
+            titleEn = titleEn.ifBlank { titleBn }.trim(),
+            topic = topic.trim(),
+            characters = characters.trim(),
+            themeText = themeText.trim(),
+            youtubeUrl = youtubeUrl?.trim()?.takeIf { it.isNotBlank() },
+            addedByName = actor.fullName
+        )
+        viewModelScope.launch {
+            repository.addDrama(drama, actor.id).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertDrama", drama)
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun updateDramaTheme(
+        dramaId: String,
+        titleBn: String,
+        titleEn: String,
+        topic: String,
+        characters: String,
+        themeText: String,
+        youtubeUrl: String?
+    ) {
+        if (!uiState.value.isDirector) return
+        val existing = uiState.value.dramas.firstOrNull { it.id == dramaId } ?: return
+        val updated = existing.copy(
+            titleBn = titleBn.trim().ifBlank { existing.titleBn },
+            titleEn = titleEn.trim().ifBlank { titleBn.trim() },
+            topic = topic.trim(),
+            characters = characters.trim(),
+            themeText = themeText.trim(),
+            youtubeUrl = youtubeUrl?.trim()?.takeIf { it.isNotBlank() },
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.updateDrama(updated).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                pushSecondarySheetMutation("upsertDrama", updated)
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
+                _domainState.update { it.copy(errorMessage = err.message) }
+            }
+        }
+    }
+
+    fun deleteDramaTheme(dramaId: String) {
+        if (!uiState.value.isDirector) return
+        viewModelScope.launch {
+            repository.deleteDrama(dramaId).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
+                if (uiState.value.openedDramaId == dramaId) {
+                    _domainState.update { it.copy(openedDramaId = null) }
+                }
+                pushSecondarySheetMutation("deleteDrama", mapOf("id" to dramaId))
+            }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1382,8 +2026,8 @@ class UdvabonViewModel(
         audience: NoticeAudience = NoticeAudience.ALL
     ) {
         val actor = uiState.value.activeUser ?: return
-        if (!actor.role.isOfficial) return
-        val effectiveAudience = if (actor.role.isDirector) audience else NoticeAudience.ALL
+        if (!uiState.value.activeUserIsOfficial) return
+        val effectiveAudience = if (uiState.value.isDirector) audience else NoticeAudience.ALL
         val notice = NoticeItem(
             id = "not_${UUID.randomUUID().toString().take(8)}",
             titleBn = titleBn.trim(),
@@ -1400,9 +2044,11 @@ class UdvabonViewModel(
         )
         viewModelScope.launch {
             repository.addNotice(notice, actor.id).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 prefsStore.markNoticeRead(notice.id)
                 pushSecondarySheetMutation("addNotice", notice)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1460,9 +2106,10 @@ class UdvabonViewModel(
     fun sendChatMessage(channel: ChatChannel, text: String, attachmentUri: String? = null) {
         val actor = uiState.value.activeUser ?: return
         val allowed = when (channel) {
+            ChatChannel.PROGRAM_PREP -> uiState.value.canAccessProgramPrep
             ChatChannel.SECRETARIAT -> actor.isSecretariat
-            ChatChannel.SHISHU -> actor.role.isOfficial || actor.wing == Wing.SHISHU
-            ChatChannel.KISHOR -> actor.role.isOfficial || actor.wing == Wing.KISHOR
+            ChatChannel.SHISHU -> uiState.value.activeUserIsOfficial || actor.wing == Wing.SHISHU
+            ChatChannel.KISHOR -> uiState.value.activeUserIsOfficial || actor.wing == Wing.KISHOR
         }
         if (!allowed) return
         if (text.isBlank() && attachmentUri == null) return
@@ -1513,8 +2160,10 @@ class UdvabonViewModel(
         )
         viewModelScope.launch {
             repository.addApplication(letter).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertApplication", letter)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1527,10 +2176,12 @@ class UdvabonViewModel(
         val current = uiState.value.applications.firstOrNull { it.id == applicationId }
         viewModelScope.launch {
             repository.updateApplicationStatus(applicationId, status).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 if (current != null) {
                     pushSecondarySheetMutation("upsertApplication", current.copy(status = status))
                 }
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1555,8 +2206,10 @@ class UdvabonViewModel(
         )
         viewModelScope.launch {
             repository.addComplaint(item).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 pushSecondarySheetMutation("upsertComplaint", item)
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1568,10 +2221,12 @@ class UdvabonViewModel(
         val current = uiState.value.complaints.firstOrNull { it.id == complaintId }
         viewModelScope.launch {
             repository.markComplaintReviewed(complaintId).onSuccess {
+                playSound(AppSoundEffect.SUCCESS)
                 if (current != null) {
                     pushSecondarySheetMutation("upsertComplaint", current.copy(status = "REVIEWED"))
                 }
             }.onFailure { err ->
+                playSound(AppSoundEffect.ERROR)
                 _domainState.update { it.copy(errorMessage = err.message) }
             }
         }
@@ -1581,10 +2236,10 @@ class UdvabonViewModel(
 
     fun saveAppsScriptUrlAndSync(url: String) {
         val cleanUrl = url.trim()
-        val actor = uiState.value.activeUser
+        val isDir = uiState.value.isDirector
         viewModelScope.launch {
             prefsStore.setAppsScriptUrl(cleanUrl)
-            if (actor?.role?.isDirector == true && uiState.value.orgConfigState.existsInCloud) {
+            if (isDir && uiState.value.orgConfigState.existsInCloud) {
                 repository.saveOrgSettings(uiState.value.orgSettings.copy(appsScriptWebAppUrl = cleanUrl))
             }
             syncWithGoogleSheet(overrideUrl = cleanUrl)
@@ -1646,7 +2301,8 @@ class UdvabonViewModel(
             currentUserId: String,
             authenticatedEmail: String,
             authenticatedDisplayName: String,
-            repository: UdvabonCloudRepository
+            repository: UdvabonCloudRepository,
+            soundPlayer: SoundEffectsPlayer = AndroidSoundEffectsPlayer(application)
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1655,7 +2311,8 @@ class UdvabonViewModel(
                     currentUserId = currentUserId,
                     authenticatedEmail = authenticatedEmail,
                     authenticatedDisplayName = authenticatedDisplayName,
-                    repository = repository
+                    repository = repository,
+                    soundPlayer = soundPlayer
                 ) as T
             }
         }

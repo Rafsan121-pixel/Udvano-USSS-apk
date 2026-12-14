@@ -59,30 +59,6 @@
           }
         },
         {
-          "client_id": "685158297553-orpshpea93koqo27ea6plra2jpq70lvk.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.aistudio.udvabon.jphrtb",
-            "certificate_hash": "6305635b72522676e801da86a97c12fd16086512"
-          }
-        },
-        {
-          "client_id": "685158297553-qttg7ajehfp576i222qr90c2g6qoov0g.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.aistudio.udvabon.jphrtb",
-            "certificate_hash": "e66faca354e34085041a1c98056d87a16a416e53"
-          }
-        },
-        {
-          "client_id": "685158297553-sbrkk1msuc9t3eptn3un0dvmn1lfq5cs.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.aistudio.udvabon.jphrtb",
-            "certificate_hash": "8320325ac0b4b3461e2e7728493728751d0508f1"
-          }
-        },
-        {
           "client_id": "685158297553-ki2un5ctvcb4jlhjjn1vacrhhdll3uta.apps.googleusercontent.com",
           "client_type": 3
         }

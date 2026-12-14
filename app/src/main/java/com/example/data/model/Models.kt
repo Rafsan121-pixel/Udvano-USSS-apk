@@ -2,6 +2,41 @@ package com.example.data.model
 
 import com.squareup.moshi.JsonClass
 
+const val FIXED_DIRECTOR_EMAIL = "rakibccount@gmail.com"
+const val APP_MAKER_EMAIL = "dangerrk121@gmail.com"
+
+fun isPermanentDirectorEmail(email: String?): Boolean =
+    email?.trim()?.equals(FIXED_DIRECTOR_EMAIL, ignoreCase = true) == true
+
+fun isAppMakerEmail(email: String?): Boolean =
+    email?.trim()?.equals(APP_MAKER_EMAIL, ignoreCase = true) == true
+
+enum class MakerUiDensity {
+    COMPACT,
+    BALANCED,
+    SPACIOUS
+}
+
+enum class MakerCornerStyle {
+    SHARP,
+    ROUNDED,
+    PILL
+}
+
+enum class MakerGlassContrast {
+    SOFT,
+    STANDARD,
+    HIGH
+}
+
+@JsonClass(generateAdapter = true)
+data class MakerUiConfig(
+    val density: MakerUiDensity = MakerUiDensity.BALANCED,
+    val cornerStyle: MakerCornerStyle = MakerCornerStyle.ROUNDED,
+    val glassContrast: MakerGlassContrast = MakerGlassContrast.STANDARD,
+    val fontScale: Float = 1.0f
+)
+
 enum class AppLanguage {
     BN, EN
 }
@@ -47,7 +82,31 @@ enum class UserRole(val hierarchyRank: Int) {
 enum class ChatChannel {
     SHISHU,
     KISHOR,
-    SECRETARIAT
+    SECRETARIAT,
+    PROGRAM_PREP
+}
+
+enum class PerformanceMode {
+    SOLO,
+    GROUP
+}
+
+fun generateNextMemberId(
+    existingIds: Collection<String>,
+    wing: Wing,
+    isOfficial: Boolean
+): String {
+    val prefix = when {
+        isOfficial -> "UD-a"
+        wing == Wing.SHISHU -> "UD-c"
+        else -> "UD-k"
+    }
+    val regex = Regex("^${Regex.escape(prefix)}(\\d+)$", RegexOption.IGNORE_CASE)
+    val maxNum = existingIds.mapNotNull { id ->
+        regex.matchEntire(id.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }.maxOrNull()
+    val nextNum = if (maxNum == null) 1 else maxNum + 7
+    return "$prefix${nextNum.toString().padStart(3, '0')}"
 }
 
 enum class NoticeAudience {
@@ -105,6 +164,8 @@ data class UserAccount(
     val permanentAddress: StructuredAddress = StructuredAddress(),
     val gmail: String,
     val facebookLink: String = "",
+    val bloodGroup: String = "",
+    val memberId: String = "",
     val dateOfBirth: String = "",
     val educationalInstitution: String = "",
     val photoUri: String? = null,
@@ -123,6 +184,7 @@ data class UserAccount(
     val requestedAdditionalCustomPosts: List<CustomOfficialPost> = emptyList(),
     val status: AccountStatus = AccountStatus.ACTIVE,
     val isSecretariat: Boolean = false,
+    val isProgramPrepMember: Boolean = false,
     val suspendedUntilMillis: Long? = null,
     val suspensionReason: String? = null,
     val joinedAtMillis: Long = System.currentTimeMillis()
@@ -206,6 +268,7 @@ data class MediaContent(
     val titleEn: String,
     val category: ContentCategory,
     val subCategory: SongSubCategory = SongSubCategory.ALL,
+    val topicLabel: String = "",
     val youtubeUrl: String,
     val lyricId: String? = null,
     val artistName: String = "",
@@ -219,13 +282,29 @@ data class LyricItem(
     val titleBn: String,
     val titleEn: String,
     val subCategory: SongSubCategory = SongSubCategory.HAMD,
+    val topicLabel: String = "",
     val lyricist: String = "",
+    val composer: String = "",
     val singer: String = "",
+    val performanceMode: PerformanceMode = PerformanceMode.SOLO,
     val lyricsText: String,
     val youtubeUrl: String? = null,
     val addedByName: String = "",
     val updatedAtMillis: Long = System.currentTimeMillis(),
     val isOfflineSaved: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class DramaItem(
+    val id: String,
+    val titleBn: String,
+    val titleEn: String,
+    val topic: String = "",
+    val characters: String = "",
+    val themeText: String,
+    val youtubeUrl: String? = null,
+    val addedByName: String = "",
+    val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
 @JsonClass(generateAdapter = true)
@@ -335,12 +414,12 @@ data class CustomLinkItem(
 @JsonClass(generateAdapter = true)
 data class AboutContent(
     val foundedYear: String = "২০১৭",
-    val generalDescriptionBn: String = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS) জয়পুরহাটের একটি সুস্থ সাহিত্য ও সাংস্কৃতিক সংগঠন।",
-    val generalDescriptionEn: String = "Udvabon Sahitya Sangskritik Sangsad (USSS) is a wholesome literary and cultural organization in Joypurhat.",
+    val generalDescriptionBn: String = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ জয়পুরহাটের একটি সুস্থ সাহিত্য ও সাংস্কৃতিক সংগঠন।",
+    val generalDescriptionEn: String = "Udvabon Sahitto Sangscritik Songsod is a wholesome literary and cultural organization in Joypurhat.",
     val historyTitleBn: String = "প্রতিষ্ঠাকাল ও ঐতিহ্য",
     val historyTitleEn: String = "Founding & Heritage",
-    val historyBodyBn: String = "২০১৭ সালে জয়পুরহাটের মাটিতে সুস্থ সাহিত্য, ইসলামি সংগীত, হামদ-নাত, আবৃত্তি ও নাট্যচর্চার বিকাশে প্রতিষ্ঠিত হয় 'উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)'।",
-    val historyBodyEn: String = "Founded in 2017 in Joypurhat, Bangladesh, Udvabon Sahitya Sangskritik Sangsad (USSS) nurtures wholesome Bengali literature, Hamd, Naat, inspiring music, recitation, and stage drama.",
+    val historyBodyBn: String = "২০১৭ সালে জয়পুরহাটের মাটিতে সুস্থ সাহিত্য, ইসলামি সংগীত, হামদ-নাত, আবৃত্তি ও নাট্যচর্চার বিকাশে প্রতিষ্ঠিত হয় 'উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ'।",
+    val historyBodyEn: String = "Founded in 2017 in Joypurhat, Bangladesh, Udvabon Sahitto Sangscritik Songsod nurtures wholesome Bengali literature, Hamd, Naat, inspiring music, recitation, and stage drama.",
     val missionTitleBn: String = "আমাদের লক্ষ্য",
     val missionTitleEn: String = "Our Mission",
     val missionBodyBn: String = "• নিয়মিত হামদ, নাত, রমজান ও ঈদ সংগীত প্রযোজনা\n• মঞ্চ নাটিকা, আবৃত্তি ও সাংগঠনিক প্রশিক্ষণ কর্মশালা\n• তরুণ ও শিশু-কিশোরদের নৈতিকতা, সৃজনশীলতা এবং দেশপ্রেমে উজ্জীবিত করা",
@@ -352,9 +431,27 @@ data class AboutContent(
 )
 
 @JsonClass(generateAdapter = true)
+data class SabekMember(
+    val id: String,
+    val name: String,
+    val postTitle: String = "",
+    val mobile: String = "",
+    val tenure: String = "",
+    val note: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class CustomTopicItem(
+    val id: String,
+    val scope: String = "SONG_SUB",
+    val titleBn: String,
+    val titleEn: String
+)
+
+@JsonClass(generateAdapter = true)
 data class OrgSettings(
-    val orgNameBn: String = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)",
-    val orgNameEn: String = "Udvabon Sahitya Sangskritik Sangsad (USSS)",
+    val orgNameBn: String = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ",
+    val orgNameEn: String = "Udvabon Sahitto Sangscritik Songsod",
     val locationBn: String = "জয়পুরহাট, বাংলাদেশ",
     val locationEn: String = "Joypurhat, Bangladesh",
     val foundedYear: String = "২০১৭",
@@ -369,6 +466,9 @@ data class OrgSettings(
     val facebookPageUrl: String = "https://www.facebook.com/udvabonjoy",
     val customOfficialPosts: List<CustomOfficialPost> = emptyList(),
     val customLinks: List<CustomLinkItem> = emptyList(),
+    val customTopics: List<CustomTopicItem> = emptyList(),
+    val topicOverrides: Map<String, String> = emptyMap(),
+    val sabekMembers: List<SabekMember> = emptyList(),
     val aboutContent: AboutContent = AboutContent(),
     val initialSetupComplete: Boolean = true,
     val appsScriptWebAppUrl: String = "",

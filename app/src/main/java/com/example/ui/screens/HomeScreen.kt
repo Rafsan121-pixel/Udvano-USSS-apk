@@ -13,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,13 +35,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -72,8 +79,11 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.AppLanguage
 import com.example.data.model.ContentCategory
+import com.example.data.model.CustomTopicItem
 import com.example.data.model.LyricItem
+import com.example.data.model.MakerUiDensity
 import com.example.data.model.MediaContent
+import com.example.data.model.PerformanceMode
 import com.example.data.model.SongSubCategory
 import com.example.data.model.UserAccount
 import com.example.i18n.LocalStrings
@@ -84,45 +94,98 @@ import com.example.ui.components.OfficialSocialQrSection
 import com.example.ui.components.YouTubeEmbeddedCardPlayer
 import com.example.ui.theme.DirectorGoldPrimary
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.LocalMakerUiConfig
+import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusSuccess
+import com.example.util.LocalSoundEffects
 
 @Composable
 fun HomeScreen(
     state: UdvabonUiState,
     activeUser: UserAccount,
     onSearchChange: (String) -> Unit,
+    onLyricSearchChange: (String) -> Unit,
+    onDramaSearchChange: (String) -> Unit,
     onSelectCategory: (ContentCategory) -> Unit,
     onSelectSubCategory: (SongSubCategory) -> Unit,
     onOpenLyricsDirectory: (Boolean) -> Unit,
     onOpenLyricDetail: (String?) -> Unit,
+    onOpenDramasDirectory: (Boolean) -> Unit,
+    onOpenDramaDetail: (String?) -> Unit,
+    onOpenProgramPrepChat: () -> Unit,
+    onOpenProgramPrepManager: () -> Unit,
     onToggleOfflineLyric: (LyricItem) -> Unit,
     onAddMediaAndLyric: (
         titleBn: String,
         titleEn: String,
         category: ContentCategory,
         subCategory: SongSubCategory,
+        topicLabel: String,
         youtubeUrl: String,
         artistName: String,
+        composer: String,
+        performanceMode: PerformanceMode,
         lyricsText: String
     ) -> Unit,
+    onUpdateMediaItem: (
+        mediaId: String,
+        titleBn: String,
+        titleEn: String,
+        category: ContentCategory,
+        subCategory: SongSubCategory,
+        topicLabel: String,
+        youtubeUrl: String,
+        artistName: String
+    ) -> Unit,
+    onDeleteMediaItem: (String) -> Unit,
     onAddLyricOnly: (
         titleBn: String,
         titleEn: String,
         subCategory: SongSubCategory,
+        topicLabel: String,
         lyricist: String,
+        composer: String,
         singer: String,
+        performanceMode: PerformanceMode,
         lyricsText: String,
         youtubeUrl: String?
     ) -> Unit,
+    onUpdateLyricItem: (
+        lyricId: String,
+        titleBn: String,
+        titleEn: String,
+        subCategory: SongSubCategory,
+        topicLabel: String,
+        lyricist: String,
+        composer: String,
+        singer: String,
+        performanceMode: PerformanceMode,
+        lyricsText: String,
+        youtubeUrl: String?
+    ) -> Unit,
+    onAddDramaTheme: (String, String, String, String, String, String?) -> Unit,
+    onUpdateDramaTheme: (String, String, String, String, String, String, String?) -> Unit,
+    onDeleteDramaTheme: (String) -> Unit,
     onUpdateOrgLogo: (String) -> Unit,
     onUpdateOrgCoverPhoto: (String) -> Unit,
-    onRetryConnection: () -> Unit
+    onUpdateHomeLocation: (String, String) -> Unit,
+    onUpdateTopicsSettings: (Map<String, String>, List<CustomTopicItem>) -> Unit,
+    onRetryConnection: () -> Unit,
+    onOpenFullscreenVideo: (MediaContent) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     var showAddMediaDialog by remember { mutableStateOf(false) }
     var showAddLyricDialog by remember { mutableStateOf(false) }
+    var showAddDramaDialog by remember { mutableStateOf(false) }
+    var editingLyric by remember { mutableStateOf<LyricItem?>(null) }
+    var editingMedia by remember { mutableStateOf<MediaContent?>(null) }
+    var deletingMedia by remember { mutableStateOf<MediaContent?>(null) }
+    var editingDramaId by remember { mutableStateOf<String?>(null) }
     var showChangeLogoDialog by remember { mutableStateOf(false) }
     var showChangeCoverDialog by remember { mutableStateOf(false) }
+    var showEditLocationDialog by remember { mutableStateOf(false) }
+    var showTopicsEditorDialog by remember { mutableStateOf(false) }
+    var selectedCustomTopic by remember { mutableStateOf<CustomTopicItem?>(null) }
 
     if (state.openedLyricId != null) {
         BackHandler { onOpenLyricDetail(null) }
@@ -132,9 +195,25 @@ fun HomeScreen(
             LyricReaderScreen(
                 lyric = lyric,
                 language = state.language,
+                isDirector = state.isDirector,
+                topicOverrides = state.orgSettings.topicOverrides,
                 onBack = { onOpenLyricDetail(null) },
-                onToggleOffline = { onToggleOfflineLyric(lyric) }
+                onToggleOffline = { onToggleOfflineLyric(lyric) },
+                onEditLyric = { editingLyric = lyric }
             )
+            editingLyric?.let { target ->
+                EditLyricDialog(
+                    lyric = target,
+                    topicOverrides = state.orgSettings.topicOverrides,
+                    customTopics = state.orgSettings.customTopics,
+                    language = state.language,
+                    onDismiss = { editingLyric = null },
+                    onSave = { tBn, tEn, sub, topicLbl, lyr, comp, sgr, mode, text, yt ->
+                        onUpdateLyricItem(target.id, tBn, tEn, sub, topicLbl, lyr, comp, sgr, mode, text, yt)
+                        editingLyric = null
+                    }
+                )
+            }
             return
         }
     }
@@ -144,18 +223,75 @@ fun HomeScreen(
         LyricsDirectoryScreen(
             allLyrics = state.lyrics,
             offlineLyrics = state.offlineSavedLyrics,
+            searchQuery = state.lyricSearchQuery,
+            topicOverrides = state.orgSettings.topicOverrides,
             language = state.language,
-            canAddLyric = activeUser.role.canAddContentAndLyrics,
+            canAddLyric = state.canAddContentAndLyrics,
+            onSearchChange = onLyricSearchChange,
             onBack = { onOpenLyricsDirectory(false) },
             onSelectLyric = { onOpenLyricDetail(it) },
             onOpenAddLyric = { showAddLyricDialog = true }
         )
         if (showAddLyricDialog) {
             AddLyricDialog(
+                topicOverrides = state.orgSettings.topicOverrides,
+                customTopics = state.orgSettings.customTopics,
+                language = state.language,
                 onDismiss = { showAddLyricDialog = false },
-                onSave = { tBn, tEn, sub, lyr, sgr, text, yt ->
-                    onAddLyricOnly(tBn, tEn, sub, lyr, sgr, text, yt)
+                onSave = { tBn, tEn, sub, topicLbl, lyr, comp, sgr, mode, text, yt ->
+                    onAddLyricOnly(tBn, tEn, sub, topicLbl, lyr, comp, sgr, mode, text, yt)
                     showAddLyricDialog = false
+                }
+            )
+        }
+        return
+    }
+
+    if (state.openedDramaId != null) {
+        BackHandler { onOpenDramaDetail(null) }
+        val drama = state.dramas.firstOrNull { it.id == state.openedDramaId }
+        if (drama != null) {
+            DramaReaderScreen(
+                drama = drama,
+                language = state.language,
+                isOnline = state.effectiveOnline,
+                isDirector = state.isDirector,
+                onBack = { onOpenDramaDetail(null) },
+                onEditDrama = { editingDramaId = drama.id },
+                onDeleteDrama = { onDeleteDramaTheme(drama.id) }
+            )
+            if (editingDramaId == drama.id && state.isDirector) {
+                AddOrEditDramaDialog(
+                    initialDrama = drama,
+                    onDismiss = { editingDramaId = null },
+                    onSave = { tBn, tEn, top, chars, themeBody, yt ->
+                        onUpdateDramaTheme(drama.id, tBn, tEn, top, chars, themeBody, yt)
+                        editingDramaId = null
+                    }
+                )
+            }
+            return
+        }
+    }
+
+    if (state.isDramasDirectoryOpen) {
+        BackHandler { onOpenDramasDirectory(false) }
+        DramasDirectoryScreen(
+            dramas = state.dramas,
+            searchQuery = state.dramaSearchQuery,
+            language = state.language,
+            canAddDrama = state.canAddContentAndLyrics,
+            onSearchChange = onDramaSearchChange,
+            onBack = { onOpenDramasDirectory(false) },
+            onSelectDrama = { onOpenDramaDetail(it) },
+            onOpenAddDrama = { showAddDramaDialog = true }
+        )
+        if (showAddDramaDialog) {
+            AddOrEditDramaDialog(
+                onDismiss = { showAddDramaDialog = false },
+                onSave = { tBn, tEn, top, chars, themeBody, yt ->
+                    onAddDramaTheme(tBn, tEn, top, chars, themeBody, yt)
+                    showAddDramaDialog = false
                 }
             )
         }
@@ -168,11 +304,18 @@ fun HomeScreen(
         state.lyrics,
         q,
         state.selectedCategory,
-        state.selectedSubCategory
+        state.selectedSubCategory,
+        selectedCustomTopic
     ) {
         state.mediaItems.filter { item ->
-            val categoryMatch = state.selectedCategory == ContentCategory.ALL || item.category == state.selectedCategory
-            val subMatch = item.category != ContentCategory.SONG ||
+            val categoryMatch = if (selectedCustomTopic != null) {
+                item.topicLabel.equals(selectedCustomTopic!!.titleBn, ignoreCase = true) ||
+                    item.topicLabel.equals(selectedCustomTopic!!.titleEn, ignoreCase = true)
+            } else {
+                state.selectedCategory == ContentCategory.ALL || item.category == state.selectedCategory
+            }
+            val subMatch = selectedCustomTopic != null ||
+                item.category != ContentCategory.SONG ||
                 state.selectedSubCategory == SongSubCategory.ALL ||
                 item.subCategory == state.selectedSubCategory
             val linkedLyric = state.lyrics.firstOrNull { it.id == item.lyricId }?.lyricsText.orEmpty()
@@ -180,6 +323,7 @@ fun HomeScreen(
                 item.titleBn.lowercase().contains(q) ||
                 item.titleEn.lowercase().contains(q) ||
                 item.artistName.lowercase().contains(q) ||
+                item.topicLabel.lowercase().contains(q) ||
                 linkedLyric.lowercase().contains(q)
             categoryMatch && subMatch && queryMatch
         }
@@ -191,7 +335,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cover Banner + Circular USSS Logo on the left
+            // Cover Banner + Circular Udvabon Logo + Optional Location (Director editable/removable)
             item {
                 GlassCard(cornerRadius = 24.dp, strong = true) {
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -224,13 +368,13 @@ fun HomeScreen(
                                     Brush.verticalGradient(
                                         listOf(
                                             Color.Transparent,
-                                            Color.Black.copy(alpha = 0.58f)
+                                            Color.Black.copy(alpha = 0.60f)
                                         )
                                     )
                                 )
                         )
 
-                        if (activeUser.role.isDirector) {
+                        if (state.isDirector) {
                             Surface(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -296,7 +440,7 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                                if (activeUser.role.isDirector) {
+                                if (state.isDirector) {
                                     Surface(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
@@ -330,26 +474,152 @@ fun HomeScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = if (state.language == AppLanguage.BN)
-                                        state.orgSettings.locationBn else state.orgSettings.locationEn,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFFDE68A)
-                                )
+                                val locationText = if (state.language == AppLanguage.BN) {
+                                    state.orgSettings.locationBn.ifBlank { state.orgSettings.locationEn }
+                                } else {
+                                    state.orgSettings.locationEn.ifBlank { state.orgSettings.locationBn }
+                                }
+                                if (locationText.isNotBlank() || state.isDirector) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (locationText.isNotBlank()) {
+                                            Text(
+                                                text = locationText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFFDE68A),
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                        }
+                                        if (state.isDirector) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { showEditLocationDialog = true }
+                                                    .testTag("edit_home_location_button"),
+                                                shape = RoundedCornerShape(50),
+                                                color = Color.Black.copy(alpha = 0.50f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Edit,
+                                                        contentDescription = strings.editLocationTitle,
+                                                        tint = Color(0xFFFDE68A),
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                    if (locationText.isBlank()) {
+                                                        Spacer(Modifier.width(3.dp))
+                                                        Text(
+                                                            text = strings.address,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color(0xFFFDE68A)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Search Bar + Small Lyrics Button right beside it
+            // Program Prep Entry Card (Director & Authorized Program Prep Members ONLY)
+            if (state.canAccessProgramPrep) {
+                item {
+                    GlassCard(
+                        cornerRadius = 18.dp,
+                        strong = true,
+                        borderColor = DirectorGoldPrimary.copy(alpha = 0.65f),
+                        onClick = onOpenProgramPrepChat,
+                        modifier = Modifier.testTag("home_program_prep_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = DirectorGoldPrimary.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.EventNote,
+                                            contentDescription = strings.programPrepChatTitle,
+                                            tint = DirectorGoldPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = strings.programPrepChatTitle,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = strings.programPrepChatSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (state.unreadProgramPrepCount > 0) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = StatusDanger
+                                    ) {
+                                        Text(
+                                            text = state.unreadProgramPrepCount.coerceAtMost(99).toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                if (state.isDirector) {
+                                    IconButton(
+                                        onClick = onOpenProgramPrepManager,
+                                        modifier = Modifier.testTag("home_manage_program_prep_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ManageAccounts,
+                                            contentDescription = strings.manageProgramPrepTitle,
+                                            tint = DirectorGoldPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Search Bar + Quick Buttons (Lyrics + Drama Theme side-by-side)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val glass = LocalGlassTokens.current
+                val glass = LocalGlassTokens.current
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = onSearchChange,
@@ -364,36 +634,79 @@ fun HomeScreen(
                             unfocusedBorderColor = glass.glassBorder
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .testTag("home_search_input")
                     )
 
-                    Surface(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenLyricsDirectory(true) }
-                            .testTag("small_lyrics_button"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.primary
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onOpenLyricsDirectory(true) }
+                                .testTag("small_lyrics_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primary
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.LibraryMusic,
-                                contentDescription = strings.lyricsButton,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = strings.lyricsButton,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LibraryMusic,
+                                    contentDescription = strings.lyricsButton,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = strings.lyricsButton,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onOpenDramasDirectory(true) }
+                                .testTag("drama_theme_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.TheaterComedy,
+                                    contentDescription = strings.dramaThemeButton,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = strings.dramaThemeButton,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -409,26 +722,56 @@ fun HomeScreen(
                 }
             }
 
-            // Category Chips (গান, নাটিকা, আবৃত্তি)
+            // Category & Topic Chips (Editable by Director)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         ContentCategory.entries.forEach { category ->
                             FilterChip(
-                                selected = state.selectedCategory == category,
-                                onClick = { onSelectCategory(category) },
-                                label = { Text(strings.categoryName(category)) },
+                                selected = selectedCustomTopic == null && state.selectedCategory == category,
+                                onClick = {
+                                    selectedCustomTopic = null
+                                    onSelectCategory(category)
+                                },
+                                label = {
+                                    Text(strings.displayCategoryName(category, state.orgSettings.topicOverrides))
+                                },
                                 modifier = Modifier.testTag("category_chip_${category.name.lowercase()}")
                             )
                         }
+                        state.orgSettings.customTopics.forEach { custom ->
+                            val lbl = if (state.language == AppLanguage.BN) custom.titleBn else custom.titleEn
+                            FilterChip(
+                                selected = selectedCustomTopic?.id == custom.id,
+                                onClick = {
+                                    selectedCustomTopic = if (selectedCustomTopic?.id == custom.id) null else custom
+                                },
+                                label = { Text(lbl) },
+                                modifier = Modifier.testTag("custom_topic_chip_${custom.id}")
+                            )
+                        }
+                        if (state.isDirector) {
+                            OutlinedButton(
+                                onClick = { showTopicsEditorDialog = true },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.testTag("edit_topics_button")
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = strings.editTopicsButton, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.editTopicsButton, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
 
-                    if (state.selectedCategory == ContentCategory.SONG || state.selectedCategory == ContentCategory.ALL) {
+                    if (selectedCustomTopic == null &&
+                        (state.selectedCategory == ContentCategory.SONG || state.selectedCategory == ContentCategory.ALL)
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -439,7 +782,9 @@ fun HomeScreen(
                                 FilterChip(
                                     selected = state.selectedSubCategory == sub,
                                     onClick = { onSelectSubCategory(sub) },
-                                    label = { Text(strings.subCategoryName(sub)) }
+                                    label = {
+                                        Text(strings.displaySubCategoryName(sub, state.orgSettings.topicOverrides))
+                                    }
                                 )
                             }
                         }
@@ -476,8 +821,13 @@ fun HomeScreen(
                         item = item,
                         language = state.language,
                         isOnline = state.effectiveOnline,
+                        isDirector = state.isDirector,
+                        topicOverrides = state.orgSettings.topicOverrides,
                         onOpenLyric = { lyricId -> onOpenLyricDetail(lyricId) },
-                        onOpenOfflineLyrics = { onOpenLyricsDirectory(true) }
+                        onOpenOfflineLyrics = { onOpenLyricsDirectory(true) },
+                        onEnterFullscreen = { onOpenFullscreenVideo(item) },
+                        onEditMedia = { editingMedia = item },
+                        onDeleteMedia = { deletingMedia = item }
                     )
                 }
             }
@@ -511,7 +861,7 @@ fun HomeScreen(
             }
         }
 
-        if (activeUser.role.canAddContentAndLyrics) {
+        if (state.canAddContentAndLyrics) {
             FloatingActionButton(
                 onClick = { showAddMediaDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -528,10 +878,77 @@ fun HomeScreen(
 
     if (showAddMediaDialog) {
         AddMediaDialog(
+            topicOverrides = state.orgSettings.topicOverrides,
+            customTopics = state.orgSettings.customTopics,
+            language = state.language,
             onDismiss = { showAddMediaDialog = false },
-            onSave = { tBn, tEn, cat, sub, yt, artist, lyr ->
-                onAddMediaAndLyric(tBn, tEn, cat, sub, yt, artist, lyr)
+            onSave = { tBn, tEn, cat, sub, topLbl, yt, artist, comp, mode, lyr ->
+                onAddMediaAndLyric(tBn, tEn, cat, sub, topLbl, yt, artist, comp, mode, lyr)
                 showAddMediaDialog = false
+            }
+        )
+    }
+
+    editingMedia?.let { media ->
+        EditMediaDialog(
+            media = media,
+            topicOverrides = state.orgSettings.topicOverrides,
+            customTopics = state.orgSettings.customTopics,
+            language = state.language,
+            onDismiss = { editingMedia = null },
+            onSave = { tBn, tEn, cat, sub, topLbl, yt, artist ->
+                onUpdateMediaItem(media.id, tBn, tEn, cat, sub, topLbl, yt, artist)
+                editingMedia = null
+            },
+            onDelete = {
+                editingMedia = null
+                deletingMedia = media
+            }
+        )
+    }
+
+    deletingMedia?.let { media ->
+        val title = if (state.language == AppLanguage.BN) media.titleBn else media.titleEn
+        AlertDialog(
+            onDismissRequest = { deletingMedia = null },
+            title = { Text(strings.deleteMediaButton) },
+            text = { Text(title) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusDanger),
+                    onClick = {
+                        onDeleteMediaItem(media.id)
+                        deletingMedia = null
+                    }
+                ) { Text(strings.deleteMediaButton) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMedia = null }) { Text(strings.cancelButton) }
+            }
+        )
+    }
+
+    if (showEditLocationDialog && state.isDirector) {
+        EditHomeLocationDialog(
+            initialLocationBn = state.orgSettings.locationBn,
+            initialLocationEn = state.orgSettings.locationEn,
+            onDismiss = { showEditLocationDialog = false },
+            onSave = { bn, en ->
+                onUpdateHomeLocation(bn, en)
+                showEditLocationDialog = false
+            }
+        )
+    }
+
+    if (showTopicsEditorDialog && state.isDirector) {
+        TopicsEditorDialog(
+            initialOverrides = state.orgSettings.topicOverrides,
+            initialCustomTopics = state.orgSettings.customTopics,
+            language = state.language,
+            onDismiss = { showTopicsEditorDialog = false },
+            onSave = { overrides, custom ->
+                onUpdateTopicsSettings(overrides, custom)
+                showTopicsEditorDialog = false
             }
         )
     }
@@ -568,14 +985,25 @@ private fun MediaFeedCard(
     item: MediaContent,
     language: AppLanguage,
     isOnline: Boolean,
+    isDirector: Boolean,
+    topicOverrides: Map<String, String>,
     onOpenLyric: (String) -> Unit,
-    onOpenOfflineLyrics: () -> Unit
+    onOpenOfflineLyrics: () -> Unit,
+    onEnterFullscreen: () -> Unit,
+    onEditMedia: () -> Unit,
+    onDeleteMedia: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val makerConfig = LocalMakerUiConfig.current
+    val cardPadding = when (makerConfig.density) {
+        MakerUiDensity.COMPACT -> 10.dp
+        MakerUiDensity.BALANCED -> 14.dp
+        MakerUiDensity.SPACIOUS -> 18.dp
+    }
     val title = if (language == AppLanguage.BN) item.titleBn else item.titleEn
 
     GlassCard {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(cardPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -585,10 +1013,12 @@ private fun MediaFeedCard(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
-                    val catText = if (item.category == ContentCategory.SONG && item.subCategory != SongSubCategory.ALL) {
-                        "${strings.categoryName(item.category)} • ${strings.subCategoryName(item.subCategory)}"
-                    } else {
-                        strings.categoryName(item.category)
+                    val baseCat = strings.displayCategoryName(item.category, topicOverrides)
+                    val catText = when {
+                        item.topicLabel.isNotBlank() -> "$baseCat • ${item.topicLabel}"
+                        item.category == ContentCategory.SONG && item.subCategory != SongSubCategory.ALL ->
+                            "$baseCat • ${strings.displaySubCategoryName(item.subCategory, topicOverrides)}"
+                        else -> baseCat
                     }
                     Text(
                         text = catText,
@@ -598,14 +1028,44 @@ private fun MediaFeedCard(
                     )
                 }
 
-                if (item.artistName.isNotBlank()) {
-                    Text(
-                        text = item.artistName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.artistName.isNotBlank()) {
+                        Text(
+                            text = item.artistName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isDirector) {
+                        IconButton(
+                            onClick = onEditMedia,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("edit_media_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = strings.editMediaButton,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onDeleteMedia,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("delete_media_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = strings.deleteMediaButton,
+                                tint = StatusDanger,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -623,7 +1083,8 @@ private fun MediaFeedCard(
                 youtubeUrl = item.youtubeUrl,
                 title = title,
                 isOnline = isOnline,
-                onOpenOfflineLyrics = onOpenOfflineLyrics
+                onOpenOfflineLyrics = onOpenOfflineLyrics,
+                onEnterFullscreen = onEnterFullscreen
             )
 
             if (item.category == ContentCategory.SONG && item.lyricId != null) {
@@ -651,15 +1112,31 @@ private fun MediaFeedCard(
 fun LyricsDirectoryScreen(
     allLyrics: List<LyricItem>,
     offlineLyrics: List<LyricItem>,
+    searchQuery: String,
+    topicOverrides: Map<String, String>,
     language: AppLanguage,
     canAddLyric: Boolean,
+    onSearchChange: (String) -> Unit,
     onBack: () -> Unit,
     onSelectLyric: (String) -> Unit,
     onOpenAddLyric: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val glass = LocalGlassTokens.current
     var showOfflineOnly by remember { mutableStateOf(false) }
-    val displayList = if (showOfflineOnly) offlineLyrics else allLyrics
+    val baseList = if (showOfflineOnly) offlineLyrics else allLyrics
+    val q = searchQuery.trim().lowercase()
+    val displayList = remember(baseList, q) {
+        if (q.isBlank()) baseList else baseList.filter { lyric ->
+            lyric.titleBn.lowercase().contains(q) ||
+                lyric.titleEn.lowercase().contains(q) ||
+                lyric.lyricist.lowercase().contains(q) ||
+                lyric.composer.lowercase().contains(q) ||
+                lyric.singer.lowercase().contains(q) ||
+                lyric.topicLabel.lowercase().contains(q) ||
+                lyric.lyricsText.lowercase().contains(q)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -698,6 +1175,26 @@ fun LyricsDirectoryScreen(
             }
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            placeholder = { Text(strings.searchLyricsHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = glass.glassSurfaceStrong,
+                unfocusedContainerColor = glass.glassSurface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = glass.glassBorder
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("lyrics_search_input")
+        )
+
+        Spacer(Modifier.height(8.dp))
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = !showOfflineOnly,
@@ -713,7 +1210,6 @@ fun LyricsDirectoryScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Song Titles ONLY list (no video player)
         LazyColumn(
             contentPadding = PaddingValues(bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -748,10 +1244,20 @@ fun LyricsDirectoryScreen(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = if (language == AppLanguage.BN) lyric.titleBn else lyric.titleEn,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                                )
+                                Column {
+                                    Text(
+                                        text = if (language == AppLanguage.BN) lyric.titleBn else lyric.titleEn,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    val topicLabel = lyric.topicLabel.ifBlank {
+                                        strings.displaySubCategoryName(lyric.subCategory, topicOverrides)
+                                    }
+                                    Text(
+                                        text = topicLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             if (lyric.isOfflineSaved) {
                                 Icon(
@@ -773,8 +1279,11 @@ fun LyricsDirectoryScreen(
 fun LyricReaderScreen(
     lyric: LyricItem,
     language: AppLanguage,
+    isDirector: Boolean,
+    topicOverrides: Map<String, String>,
     onBack: () -> Unit,
-    onToggleOffline: () -> Unit
+    onToggleOffline: () -> Unit,
+    onEditLyric: () -> Unit
 ) {
     val strings = LocalStrings.current
     Column(
@@ -792,6 +1301,16 @@ fun LyricReaderScreen(
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 modifier = Modifier.weight(1f)
             )
+            if (isDirector) {
+                OutlinedButton(
+                    onClick = onEditLyric,
+                    modifier = Modifier.testTag("edit_lyric_button")
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = strings.editLyricButton, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.editLyricButton)
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -808,7 +1327,9 @@ fun LyricReaderScreen(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = strings.subCategoryName(lyric.subCategory),
+                            text = lyric.topicLabel.ifBlank {
+                                strings.displaySubCategoryName(lyric.subCategory, topicOverrides)
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -837,9 +1358,21 @@ fun LyricReaderScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (lyric.singer.isNotBlank()) {
+                if (lyric.composer.isNotBlank()) {
                     Text(
-                        text = "${strings.singerLabel}: ${lyric.singer}",
+                        text = "${strings.composerLabel}: ${lyric.composer}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (lyric.singer.isNotBlank()) {
+                    val perfLabel = if (lyric.performanceMode == PerformanceMode.GROUP) {
+                        strings.groupPerformanceLabel
+                    } else {
+                        strings.soloArtistLabel
+                    }
+                    Text(
+                        text = "$perfLabel: ${lyric.singer}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -857,19 +1390,42 @@ fun LyricReaderScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddMediaDialog(
+    topicOverrides: Map<String, String>,
+    customTopics: List<CustomTopicItem>,
+    language: AppLanguage,
     onDismiss: () -> Unit,
-    onSave: (String, String, ContentCategory, SongSubCategory, String, String, String) -> Unit
+    onSave: (
+        String,
+        String,
+        ContentCategory,
+        SongSubCategory,
+        String,
+        String,
+        String,
+        String,
+        PerformanceMode,
+        String
+    ) -> Unit
 ) {
     val strings = LocalStrings.current
+    val soundEffects = LocalSoundEffects.current
     var titleBn by remember { mutableStateOf("") }
     var titleEn by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(ContentCategory.SONG) }
     var subCategory by remember { mutableStateOf(SongSubCategory.HAMD) }
+    var topicLabel by remember { mutableStateOf("") }
     var youtubeUrl by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
+    var composer by remember { mutableStateOf("") }
+    var performanceMode by remember { mutableStateOf(PerformanceMode.SOLO) }
     var lyricsText by remember { mutableStateOf("") }
+    var showErrors by remember { mutableStateOf(false) }
+
+    val titleMissing = showErrors && titleBn.isBlank()
+    val urlMissing = showErrors && youtubeUrl.isBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -879,14 +1435,25 @@ private fun AddMediaDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(value = titleBn, onValueChange = { titleBn = it }, label = { Text(strings.titleBnLabel) }, singleLine = true)
+                OutlinedTextField(
+                    value = titleBn,
+                    onValueChange = { titleBn = it },
+                    label = { Text(strings.titleBnLabel) },
+                    isError = titleMissing,
+                    supportingText = if (titleMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    singleLine = true
+                )
                 OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text(strings.titleEnLabel) }, singleLine = true)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(ContentCategory.SONG, ContentCategory.DRAMA, ContentCategory.RECITATION).forEach { cat ->
-                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(strings.categoryName(cat)) })
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(strings.displayCategoryName(cat, topicOverrides)) }
+                        )
                     }
                 }
                 if (category == ContentCategory.SONG) {
@@ -895,11 +1462,51 @@ private fun AddMediaDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         SongSubCategory.entries.filter { it != SongSubCategory.ALL }.forEach { sub ->
-                            FilterChip(selected = subCategory == sub, onClick = { subCategory = sub }, label = { Text(strings.subCategoryName(sub)) })
+                            FilterChip(
+                                selected = subCategory == sub,
+                                onClick = { subCategory = sub },
+                                label = { Text(strings.displaySubCategoryName(sub, topicOverrides)) }
+                            )
                         }
                     }
                 }
-                OutlinedTextField(value = youtubeUrl, onValueChange = { youtubeUrl = it }, label = { Text(strings.youtubeUrlLabel) }, singleLine = true)
+                if (customTopics.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        customTopics.forEach { top ->
+                            val lbl = if (language == AppLanguage.BN) top.titleBn else top.titleEn
+                            FilterChip(
+                                selected = topicLabel == lbl,
+                                onClick = { topicLabel = if (topicLabel == lbl) "" else lbl },
+                                label = { Text(lbl) }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = youtubeUrl,
+                    onValueChange = { youtubeUrl = it },
+                    label = { Text(strings.youtubeUrlLabel) },
+                    isError = urlMissing,
+                    supportingText = if (urlMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    singleLine = true
+                )
+                if (category == ContentCategory.SONG) {
+                    OutlinedTextField(value = composer, onValueChange = { composer = it }, label = { Text(strings.composerLabel) }, singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = performanceMode == PerformanceMode.SOLO,
+                            onClick = { performanceMode = PerformanceMode.SOLO },
+                            label = { Text(strings.soloArtistLabel) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = performanceMode == PerformanceMode.GROUP,
+                            onClick = { performanceMode = PerformanceMode.GROUP },
+                            label = { Text(strings.groupPerformanceLabel) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 OutlinedTextField(value = artist, onValueChange = { artist = it }, label = { Text(strings.artistLabel) }, singleLine = true)
                 if (category == ContentCategory.SONG) {
                     OutlinedTextField(
@@ -913,8 +1520,14 @@ private fun AddMediaDialog(
         },
         confirmButton = {
             Button(
-                enabled = titleBn.isNotBlank() && youtubeUrl.isNotBlank(),
-                onClick = { onSave(titleBn, titleEn, category, subCategory, youtubeUrl, artist, lyricsText) }
+                onClick = {
+                    if (titleBn.isBlank() || youtubeUrl.isBlank()) {
+                        showErrors = true
+                        soundEffects.playError()
+                    } else {
+                        onSave(titleBn, titleEn, category, subCategory, topicLabel, youtubeUrl, artist, composer, performanceMode, lyricsText)
+                    }
+                }
             ) { Text(strings.saveButton) }
         },
         dismissButton = {
@@ -923,18 +1536,30 @@ private fun AddMediaDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddLyricDialog(
+    topicOverrides: Map<String, String>,
+    customTopics: List<CustomTopicItem>,
+    language: AppLanguage,
     onDismiss: () -> Unit,
-    onSave: (String, String, SongSubCategory, String, String, String, String?) -> Unit
+    onSave: (String, String, SongSubCategory, String, String, String, String, PerformanceMode, String, String?) -> Unit
 ) {
     val strings = LocalStrings.current
+    val soundEffects = LocalSoundEffects.current
     var titleBn by remember { mutableStateOf("") }
     var titleEn by remember { mutableStateOf("") }
     var subCategory by remember { mutableStateOf(SongSubCategory.HAMD) }
+    var topicLabel by remember { mutableStateOf("") }
     var lyricist by remember { mutableStateOf("") }
+    var composer by remember { mutableStateOf("") }
     var singer by remember { mutableStateOf("") }
+    var performanceMode by remember { mutableStateOf(PerformanceMode.SOLO) }
     var lyricsText by remember { mutableStateOf("") }
+    var showErrors by remember { mutableStateOf(false) }
+
+    val titleMissing = showErrors && titleBn.isBlank()
+    val lyricsMissing = showErrors && lyricsText.isBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -944,25 +1569,84 @@ private fun AddLyricDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(value = titleBn, onValueChange = { titleBn = it }, label = { Text(strings.titleBnLabel) }, singleLine = true)
+                OutlinedTextField(
+                    value = titleBn,
+                    onValueChange = { titleBn = it },
+                    label = { Text(strings.titleBnLabel) },
+                    isError = titleMissing,
+                    supportingText = if (titleMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    singleLine = true
+                )
                 OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text(strings.titleEnLabel) }, singleLine = true)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SongSubCategory.entries.filter { it != SongSubCategory.ALL }.forEach { sub ->
-                        FilterChip(selected = subCategory == sub, onClick = { subCategory = sub }, label = { Text(strings.subCategoryName(sub)) })
+                        FilterChip(
+                            selected = subCategory == sub,
+                            onClick = { subCategory = sub },
+                            label = { Text(strings.displaySubCategoryName(sub, topicOverrides)) }
+                        )
+                    }
+                }
+                if (customTopics.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        customTopics.forEach { top ->
+                            val lbl = if (language == AppLanguage.BN) top.titleBn else top.titleEn
+                            FilterChip(
+                                selected = topicLabel == lbl,
+                                onClick = { topicLabel = if (topicLabel == lbl) "" else lbl },
+                                label = { Text(lbl) }
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(value = lyricist, onValueChange = { lyricist = it }, label = { Text(strings.lyricistLabel) }, singleLine = true)
-                OutlinedTextField(value = singer, onValueChange = { singer = it }, label = { Text(strings.singerLabel) }, singleLine = true)
-                OutlinedTextField(value = lyricsText, onValueChange = { lyricsText = it }, label = { Text(strings.lyricsTextLabel) }, minLines = 5)
+                OutlinedTextField(value = composer, onValueChange = { composer = it }, label = { Text(strings.composerLabel) }, singleLine = true)
+                Text(strings.performanceModeLabel, style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = performanceMode == PerformanceMode.SOLO,
+                        onClick = { performanceMode = PerformanceMode.SOLO },
+                        label = { Text(strings.soloArtistLabel) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = performanceMode == PerformanceMode.GROUP,
+                        onClick = { performanceMode = PerformanceMode.GROUP },
+                        label = { Text(strings.groupPerformanceLabel) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = singer,
+                    onValueChange = { singer = it },
+                    label = {
+                        Text(if (performanceMode == PerformanceMode.SOLO) strings.soloArtistLabel else strings.groupPerformanceLabel)
+                    },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = lyricsText,
+                    onValueChange = { lyricsText = it },
+                    label = { Text(strings.lyricsTextLabel) },
+                    isError = lyricsMissing,
+                    supportingText = if (lyricsMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    minLines = 5
+                )
             }
         },
         confirmButton = {
             Button(
-                enabled = titleBn.isNotBlank() && lyricsText.isNotBlank(),
-                onClick = { onSave(titleBn, titleEn, subCategory, lyricist, singer, lyricsText, null) }
+                onClick = {
+                    if (titleBn.isBlank() || lyricsText.isBlank()) {
+                        showErrors = true
+                        soundEffects.playError()
+                    } else {
+                        onSave(titleBn, titleEn, subCategory, topicLabel, lyricist, composer, singer, performanceMode, lyricsText, null)
+                    }
+                }
             ) { Text(strings.saveButton) }
         },
         dismissButton = {

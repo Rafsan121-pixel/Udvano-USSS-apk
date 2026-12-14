@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AboutContent
 import com.example.i18n.LocalStrings
+import com.example.util.LocalSoundEffects
 
 @Composable
 fun EditAboutBannerDialog(
@@ -256,9 +257,14 @@ fun EditChannelLinkDialog(
     onSave: (titleBn: String, titleEn: String, url: String) -> Unit
 ) {
     val strings = LocalStrings.current
+    val soundEffects = LocalSoundEffects.current
     var titleBn by remember { mutableStateOf(initialTitleBn) }
     var titleEn by remember { mutableStateOf(initialTitleEn) }
     var url by remember { mutableStateOf(initialUrl) }
+    var showErrors by remember { mutableStateOf(false) }
+
+    val titleMissing = showErrors && titleBn.isBlank() && titleEn.isBlank()
+    val urlMissing = showErrors && url.isBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -269,6 +275,8 @@ fun EditChannelLinkDialog(
                     value = titleBn,
                     onValueChange = { titleBn = it },
                     label = { Text(strings.titleBnLabel) },
+                    isError = titleMissing,
+                    supportingText = if (titleMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -276,6 +284,7 @@ fun EditChannelLinkDialog(
                     value = titleEn,
                     onValueChange = { titleEn = it },
                     label = { Text(strings.titleEnLabel) },
+                    isError = titleMissing,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -283,6 +292,8 @@ fun EditChannelLinkDialog(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text(strings.linkUrlLabel) },
+                    isError = urlMissing,
+                    supportingText = if (urlMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -290,8 +301,14 @@ fun EditChannelLinkDialog(
         },
         confirmButton = {
             Button(
-                enabled = url.isNotBlank() && (titleBn.isNotBlank() || titleEn.isNotBlank()),
-                onClick = { onSave(titleBn, titleEn, url) }
+                onClick = {
+                    if (url.isBlank() || (titleBn.isBlank() && titleEn.isBlank())) {
+                        showErrors = true
+                        soundEffects.playError()
+                    } else {
+                        onSave(titleBn, titleEn, url)
+                    }
+                }
             ) {
                 Text(strings.saveButton)
             }

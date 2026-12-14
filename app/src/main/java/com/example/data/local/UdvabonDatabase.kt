@@ -11,6 +11,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.example.data.model.LyricItem
+import com.example.data.model.PerformanceMode
 import com.example.data.model.SongSubCategory
 import kotlinx.coroutines.flow.Flow
 
@@ -20,8 +21,11 @@ data class OfflineLyricEntity(
     val titleBn: String,
     val titleEn: String,
     val subCategoryName: String,
+    val topicLabel: String = "",
     val lyricist: String,
+    val composer: String = "",
     val singer: String,
+    val performanceModeName: String = PerformanceMode.SOLO.name,
     val lyricsText: String,
     val youtubeUrl: String?,
     val addedByName: String,
@@ -33,8 +37,12 @@ data class OfflineLyricEntity(
         titleEn = titleEn,
         subCategory = runCatching { SongSubCategory.valueOf(subCategoryName) }
             .getOrDefault(SongSubCategory.HAMD),
+        topicLabel = topicLabel,
         lyricist = lyricist,
+        composer = composer,
         singer = singer,
+        performanceMode = runCatching { PerformanceMode.valueOf(performanceModeName) }
+            .getOrDefault(PerformanceMode.SOLO),
         lyricsText = lyricsText,
         youtubeUrl = youtubeUrl,
         addedByName = addedByName,
@@ -48,8 +56,11 @@ data class OfflineLyricEntity(
             titleBn = item.titleBn,
             titleEn = item.titleEn,
             subCategoryName = item.subCategory.name,
+            topicLabel = item.topicLabel,
             lyricist = item.lyricist,
+            composer = item.composer,
             singer = item.singer,
+            performanceModeName = item.performanceMode.name,
             lyricsText = item.lyricsText,
             youtubeUrl = item.youtubeUrl,
             addedByName = item.addedByName
@@ -69,7 +80,7 @@ interface OfflineLyricDao {
     suspend fun deleteLyricById(id: String)
 }
 
-@Database(entities = [OfflineLyricEntity::class], version = 1, exportSchema = false)
+@Database(entities = [OfflineLyricEntity::class], version = 2, exportSchema = false)
 abstract class UdvabonDatabase : RoomDatabase() {
     abstract fun offlineLyricDao(): OfflineLyricDao
 
@@ -83,7 +94,8 @@ abstract class UdvabonDatabase : RoomDatabase() {
                     context.applicationContext,
                     UdvabonDatabase::class.java,
                     "udvabon_offline_db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration(true)
+                    .build().also { INSTANCE = it }
             }
         }
     }

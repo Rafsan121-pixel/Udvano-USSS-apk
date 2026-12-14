@@ -2,30 +2,47 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import android.media.AudioManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.OrgDefaults
+import com.example.data.model.APP_MAKER_EMAIL
 import com.example.data.model.AboutContent
 import com.example.data.model.AccountStatus
 import com.example.data.model.ApplicationLetter
+import com.example.data.model.BottomTab
 import com.example.data.model.ChatChannel
 import com.example.data.model.ChatMessage
 import com.example.data.model.ComplaintSuggestion
+import com.example.data.model.ContentCategory
+import com.example.data.model.CustomTopicItem
+import com.example.data.model.DramaItem
+import com.example.data.model.FIXED_DIRECTOR_EMAIL
 import com.example.data.model.LyricItem
+import com.example.data.model.MakerCornerStyle
+import com.example.data.model.MakerGlassContrast
+import com.example.data.model.MakerUiConfig
+import com.example.data.model.MakerUiDensity
 import com.example.data.model.MediaContent
 import com.example.data.model.NoticeAudience
 import com.example.data.model.NoticeItem
 import com.example.data.model.OrgSettings
+import com.example.data.model.PerformanceMode
+import com.example.data.model.SongSubCategory
 import com.example.data.model.StructuredAddress
 import com.example.data.model.UserAccount
 import com.example.data.model.UserRole
 import com.example.data.model.Wing
+import com.example.data.model.generateNextMemberId
 import com.example.data.remote.OrgConfigState
 import com.example.data.remote.UdvabonCloudRepository
 import com.example.ui.UdvabonViewModel
+import com.example.util.AndroidSoundEffectsPlayer
+import com.example.util.AppSoundEffect
+import com.example.util.NoopSoundEffectsPlayer
+import com.example.util.SoundEffectsPlayer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +67,7 @@ private class FakeUdvabonCloudRepository : UdvabonCloudRepository {
     val usersFlow = MutableStateFlow<List<UserAccount>>(emptyList())
     val mediaFlow = MutableStateFlow<List<MediaContent>>(emptyList())
     val lyricsFlow = MutableStateFlow<List<LyricItem>>(emptyList())
+    val dramasFlow = MutableStateFlow<List<DramaItem>>(emptyList())
     val noticesFlow = MutableStateFlow<List<NoticeItem>>(emptyList())
     val chatsFlow = MutableStateFlow<List<ChatMessage>>(emptyList())
     val applicationsFlow = MutableStateFlow<List<ApplicationLetter>>(emptyList())
@@ -74,6 +92,9 @@ private class FakeUdvabonCloudRepository : UdvabonCloudRepository {
     override fun observeLyrics(): Flow<Result<List<LyricItem>>> =
         lyricsFlow.map { Result.success(it) }
 
+    override fun observeDramas(): Flow<Result<List<DramaItem>>> =
+        dramasFlow.map { Result.success(it) }
+
     override fun observeNotices(isOfficial: Boolean): Flow<Result<List<NoticeItem>>> =
         noticesFlow.map { list ->
             Result.success(list.filter { it.audience == NoticeAudience.ALL || isOfficial })
@@ -96,11 +117,11 @@ private class FakeUdvabonCloudRepository : UdvabonCloudRepository {
 
     override suspend fun registerUser(
         user: UserAccount,
-        isFirstDirectorOnboarding: Boolean,
+        isDirectorOnboarding: Boolean,
         orgConfigState: OrgConfigState
     ): Result<Unit> {
         usersFlow.value = usersFlow.value.filterNot { it.id == user.id } + user
-        if (isFirstDirectorOnboarding) {
+        if (isDirectorOnboarding) {
             orgConfigFlow.value = orgConfigFlow.value.copy(
                 existsInCloud = true,
                 hasDirector = true,
@@ -125,26 +146,15 @@ private class FakeUdvabonCloudRepository : UdvabonCloudRepository {
         return Result.success(Unit)
     }
 
-    override suspend fun deleteUserAccount(userId: String): Result<Unit> {
-        usersFlow.value = usersFlow.value.filterNot { it.id == userId }
+    override suspend fun updateProgramPrepMember(userId: String, isProgramPrepMember: Boolean): Result<Unit> {
+        usersFlow.value = usersFlow.value.map {
+            if (it.id == userId) it.copy(isProgramPrepMember = isProgramPrepMember) else it
+        }
         return Result.success(Unit)
     }
 
-    override suspend fun handoverDirector(
-        outgoingDirector: UserAccount,
-        incomingDirector: UserAccount
-    ): Result<Unit> {
-        usersFlow.value = usersFlow.value.map {
-            when (it.id) {
-                outgoingDirector.id -> outgoingDirector
-                incomingDirector.id -> incomingDirector
-                else -> it
-            }
-        }
-        orgConfigFlow.value = orgConfigFlow.value.copy(
-            hasDirector = true,
-            directorUid = incomingDirector.id
-        )
+    override suspend fun deleteUserAccount(userId: String): Result<Unit> {
+        usersFlow.value = usersFlow.value.filterNot { it.id == userId }
         return Result.success(Unit)
     }
 
@@ -168,8 +178,38 @@ private class FakeUdvabonCloudRepository : UdvabonCloudRepository {
         return Result.success(Unit)
     }
 
+    override suspend fun updateMedia(media: MediaContent): Result<Unit> {
+        mediaFlow.value = mediaFlow.value.map { if (it.id == media.id) media else it }
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteMedia(mediaId: String): Result<Unit> {
+        mediaFlow.value = mediaFlow.value.filterNot { it.id == mediaId }
+        return Result.success(Unit)
+    }
+
     override suspend fun addLyric(lyric: LyricItem, addedById: String): Result<Unit> {
         lyricsFlow.value = listOf(lyric) + lyricsFlow.value
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateLyric(lyric: LyricItem): Result<Unit> {
+        lyricsFlow.value = lyricsFlow.value.map { if (it.id == lyric.id) lyric else it }
+        return Result.success(Unit)
+    }
+
+    override suspend fun addDrama(drama: DramaItem, addedById: String): Result<Unit> {
+        dramasFlow.value = listOf(drama) + dramasFlow.value
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateDrama(drama: DramaItem): Result<Unit> {
+        dramasFlow.value = dramasFlow.value.map { if (it.id == drama.id) drama else it }
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteDrama(dramaId: String): Result<Unit> {
+        dramasFlow.value = dramasFlow.value.filterNot { it.id == dramaId }
         return Result.success(Unit)
     }
 
@@ -236,11 +276,22 @@ class ExampleRobolectricTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    private class RecordingSoundEffectsPlayer : SoundEffectsPlayer {
+        val played = mutableListOf<AppSoundEffect>()
+        val rawCalls = mutableListOf<Pair<AppSoundEffect, Boolean>>()
+
+        override fun play(effect: AppSoundEffect, enabled: Boolean) {
+            rawCalls.add(effect to enabled)
+            if (enabled) played.add(effect)
+        }
+    }
+
     private fun newVm(
         repo: FakeUdvabonCloudRepository,
         uid: String,
         email: String = "$uid@gmail.com",
-        name: String = uid
+        name: String = uid,
+        soundPlayer: SoundEffectsPlayer = NoopSoundEffectsPlayer
     ): UdvabonViewModel {
         val app = ApplicationProvider.getApplicationContext<Application>()
         return UdvabonViewModel(
@@ -248,14 +299,15 @@ class ExampleRobolectricTest {
             currentUserId = uid,
             authenticatedEmail = email,
             authenticatedDisplayName = name,
-            repository = repo
+            repository = repo,
+            soundPlayer = soundPlayer
         ).also { idle() }
     }
 
     @Test
-    fun `app name matches USSS`() {
+    fun `app name matches Udvabon`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("USSS", context.getString(R.string.app_name))
+        assertEquals("Udvabon", context.getString(R.string.app_name))
     }
 
     @Test
@@ -267,11 +319,12 @@ class ExampleRobolectricTest {
         assertTrue(state.profileLoaded)
         assertTrue(state.orgConfigLoaded)
         assertNull(state.activeUser)
-        assertFalse(state.hasActiveDirector)
+        assertNull(state.currentDirector)
         assertFalse(state.orgSettings.initialSetupComplete)
         assertTrue(state.users.isEmpty())
         assertTrue(state.mediaItems.isEmpty())
         assertTrue(state.lyrics.isEmpty())
+        assertTrue(state.dramas.isEmpty())
         assertTrue(state.notices.isEmpty())
         assertTrue(state.chats.isEmpty())
         assertTrue(state.applications.isEmpty())
@@ -279,24 +332,40 @@ class ExampleRobolectricTest {
         assertNull(state.visiblePopup)
         assertEquals("https://www.youtube.com/@udvabonjoy", state.orgSettings.youtubeChannelUrl)
         assertEquals("https://www.facebook.com/udvabonjoy", state.orgSettings.facebookPageUrl)
-        assertFalse(state.orgSettings.youtubeChannelUrl.contains("sosasbd"))
-        assertFalse(state.orgSettings.facebookPageUrl.contains("sosasbd"))
+        assertEquals("Udvabon Sahitto Sangscritik Songsod", state.orgSettings.orgNameEn)
     }
 
     @Test
-    fun `first director rule unlocks first director registration and locks subsequent director claims`() {
+    fun `only fixed director email can hold Director role while non-director accounts are blocked`() {
         val repo = FakeUdvabonCloudRepository()
-        val dirVm = newVm(repo, "uid_dir_1")
 
-        assertFalse(dirVm.uiState.value.hasActiveDirector)
-        val firstDirector = dirVm.registerUser(
-            fullName = "First Director",
+        // Non-fixed email claiming DIRECTOR is blocked even on empty DB
+        val unauthorizedVm = newVm(repo, "uid_random", email = "someone@gmail.com")
+        val blocked = unauthorizedVm.registerUser(
+            fullName = "Blocked Attempt",
+            mobile = "01700000000",
+            bloodGroup = "B+",
+            gmail = "someone@gmail.com",
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.DIRECTOR
+        )
+        idle()
+        assertNull(blocked)
+        assertNotNull(unauthorizedVm.uiState.value.errorMessage)
+
+        // Fixed Director email (rakibccount@gmail.com) activates as permanent Director
+        val dirVm = newVm(repo, "uid_dir_fixed", email = FIXED_DIRECTOR_EMAIL)
+        assertTrue(dirVm.uiState.value.isCurrentUserFixedDirector)
+        val director = dirVm.registerUser(
+            fullName = "Rakibul Islam",
             fatherName = "Father Name",
             motherName = "Mother Name",
             mobile = "01711000000",
+            bloodGroup = "O+",
             presentAddress = StructuredAddress("Shibpur", "Joypurhat", "Joypurhat Sadar", "Joypurhat", "Rajshahi"),
             permanentAddress = StructuredAddress("Shibpur", "Joypurhat", "Joypurhat Sadar", "Joypurhat", "Rajshahi"),
-            gmail = "dir@gmail.com",
+            gmail = FIXED_DIRECTOR_EMAIL,
             facebookLink = "",
             dateOfBirth = "01-01-1998",
             educationalInstitution = "Joypurhat Govt College",
@@ -306,42 +375,82 @@ class ExampleRobolectricTest {
         )
         idle()
 
-        assertNotNull(firstDirector)
+        assertNotNull(director)
         assertEquals(UserRole.DIRECTOR, dirVm.uiState.value.activeUser?.role)
         assertEquals(AccountStatus.ACTIVE, dirVm.uiState.value.activeUser?.status)
-        assertTrue(dirVm.uiState.value.hasActiveDirector)
+        assertEquals("UD-a001", dirVm.uiState.value.activeUser?.memberId)
+        assertEquals("O+", dirVm.uiState.value.activeUser?.bloodGroup)
+        assertTrue(dirVm.uiState.value.isDirector)
+        assertNotNull(dirVm.uiState.value.currentDirector)
+    }
 
-        // Second user attempting DIRECTOR registration is blocked
-        val secondVm = newVm(repo, "uid_user_2")
-        assertTrue(secondVm.uiState.value.hasActiveDirector)
-        val blocked = secondVm.registerUser(
-            fullName = "Blocked Attempt",
-            mobile = "01700000000",
-            gmail = "user2@gmail.com",
+    @Test
+    fun `member ID increments by 7 per department prefix and Director can edit IDs`() {
+        assertEquals("UD-a001", generateNextMemberId(emptyList(), Wing.KISHOR, isOfficial = true))
+        assertEquals("UD-a008", generateNextMemberId(listOf("UD-a001"), Wing.SHISHU, isOfficial = true))
+        assertEquals("UD-c001", generateNextMemberId(listOf("UD-a001", "UD-k001"), Wing.SHISHU, isOfficial = false))
+        assertEquals("UD-c008", generateNextMemberId(listOf("UD-c001"), Wing.SHISHU, isOfficial = false))
+        assertEquals("UD-k008", generateNextMemberId(listOf("UD-k001"), Wing.KISHOR, isOfficial = false))
+
+        val repo = FakeUdvabonCloudRepository()
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL)
+        dirVm.registerUser(
+            fullName = "Director",
+            mobile = "01711000001",
+            bloodGroup = "A+",
+            gmail = FIXED_DIRECTOR_EMAIL,
             photoUri = null,
             wing = Wing.KISHOR,
             requestedRole = UserRole.DIRECTOR
         )
         idle()
-        assertNull(blocked)
-        assertNotNull(secondVm.uiState.value.errorMessage)
+
+        val shishuStuVm = newVm(repo, "uid_s1", email = "s1@gmail.com")
+        val s1 = shishuStuVm.registerUser(
+            fullName = "Shishu 1",
+            mobile = "01722000001",
+            bloodGroup = "B+",
+            gmail = "s1@gmail.com",
+            photoUri = null,
+            wing = Wing.SHISHU,
+            requestedRole = UserRole.STUDENT
+        )
+        idle()
+        assertEquals("UD-c001", s1?.memberId)
+
+        val shishuStu2Vm = newVm(repo, "uid_s2", email = "s2@gmail.com")
+        val s2 = shishuStu2Vm.registerUser(
+            fullName = "Shishu 2",
+            mobile = "01722000002",
+            bloodGroup = "AB+",
+            gmail = "s2@gmail.com",
+            photoUri = null,
+            wing = Wing.SHISHU,
+            requestedRole = UserRole.STUDENT
+        )
+        idle()
+        assertEquals("UD-c008", s2?.memberId)
+
+        // Director updates s2's ID manually
+        dirVm.updateUserMemberId("uid_s2", "UD-c099")
+        idle()
+        assertEquals("UD-c099", shishuStu2Vm.uiState.value.activeUser?.memberId)
     }
 
     @Test
     fun `initial setup allows initial officials directly then post setup requires director approval`() {
         val repo = FakeUdvabonCloudRepository()
-        val dirVm = newVm(repo, "uid_dir")
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL)
         dirVm.registerUser(
             fullName = "Initial Director",
             mobile = "01700000001",
-            gmail = "initdir@gmail.com",
+            gmail = FIXED_DIRECTOR_EMAIL,
             photoUri = null,
             wing = Wing.KISHOR,
             requestedRole = UserRole.DIRECTOR
         )
         idle()
 
-        // Initial setup incomplete -> Assistant Director activates directly without prior approval
         val asstVm = newVm(repo, "uid_asst")
         val initialAsst = asstVm.registerUser(
             fullName = "Initial Asst Director",
@@ -355,13 +464,12 @@ class ExampleRobolectricTest {
         assertNotNull(initialAsst)
         assertEquals(AccountStatus.ACTIVE, initialAsst?.status)
         assertEquals(UserRole.ASSISTANT_DIRECTOR, initialAsst?.role)
+        assertEquals("UD-a008", initialAsst?.memberId)
 
-        // Director marks initial setup complete
         dirVm.setInitialSetupComplete(true)
         idle()
         assertTrue(dirVm.uiState.value.orgSettings.initialSetupComplete)
 
-        // Subsequent official registration requires Director approval
         val shishuVm = newVm(repo, "uid_shishu_dir")
         val laterOfficial = shishuVm.registerUser(
             fullName = "Subsequent Shishu Director",
@@ -375,7 +483,6 @@ class ExampleRobolectricTest {
         assertEquals(AccountStatus.PENDING_APPROVAL, laterOfficial?.status)
         assertEquals(AccountStatus.PENDING_APPROVAL, shishuVm.uiState.value.activeUser?.status)
 
-        // Student registers directly even after setup complete
         val stuVm = newVm(repo, "uid_stu")
         val student = stuVm.registerUser(
             fullName = "General Student",
@@ -391,49 +498,13 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `director handover transfers role and posts auto notice`() {
+    fun `director can edit about, links, home location, topics, and sabek list while students cannot`() {
         val repo = FakeUdvabonCloudRepository()
-        val dirVm = newVm(repo, "uid_dir")
-        dirVm.registerUser(
-            fullName = "Outgoing Director",
-            mobile = "01711000001",
-            gmail = "dir@gmail.com",
-            photoUri = null,
-            wing = Wing.KISHOR,
-            requestedRole = UserRole.DIRECTOR
-        )
-        idle()
-
-        val asstVm = newVm(repo, "uid_asst")
-        asstVm.registerUser(
-            fullName = "Incoming Director",
-            mobile = "01711000002",
-            gmail = "asst@gmail.com",
-            photoUri = null,
-            wing = Wing.KISHOR,
-            requestedRole = UserRole.ASSISTANT_DIRECTOR
-        )
-        idle()
-
-        val noticesBefore = dirVm.uiState.value.notices.size
-        dirVm.handoverDirector("uid_asst", UserRole.ASSISTANT_DIRECTOR)
-        idle()
-
-        assertEquals("uid_asst", dirVm.uiState.value.currentDirector?.id)
-        assertEquals(UserRole.ASSISTANT_DIRECTOR, dirVm.uiState.value.activeUser?.role)
-        assertEquals(UserRole.DIRECTOR, asstVm.uiState.value.activeUser?.role)
-        assertEquals(noticesBefore + 1, asstVm.uiState.value.notices.size)
-        assertTrue(asstVm.uiState.value.notices.first().isAutoGenerated)
-    }
-
-    @Test
-    fun `director can edit about banner narrative and social links while students cannot`() {
-        val repo = FakeUdvabonCloudRepository()
-        val dirVm = newVm(repo, "uid_dir")
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL)
         dirVm.registerUser(
             fullName = "Director",
             mobile = "01711000001",
-            gmail = "dir@gmail.com",
+            gmail = FIXED_DIRECTOR_EMAIL,
             photoUri = null,
             wing = Wing.KISHOR,
             requestedRole = UserRole.DIRECTOR
@@ -451,61 +522,62 @@ class ExampleRobolectricTest {
         )
         idle()
 
-        // Student cannot update About banner
+        // Student cannot update About banner or Sabek
         stuVm.updateAboutBannerImage("https://example.com/blocked.jpg")
+        stuVm.upsertSabekMember(null, "Blocked", "Former", "01700", "2018-2020")
         idle()
         assertEquals("", stuVm.uiState.value.orgSettings.aboutBannerImageUrl)
+        assertTrue(stuVm.uiState.value.orgSettings.sabekMembers.isEmpty())
 
-        // Director updates About banner, text, and links
+        // Director updates About, Links, Home Location (including clearing it), Topics, and Sabek
         dirVm.updateAboutBannerImage("https://example.com/about_hero.jpg")
         dirVm.updateAboutContent(
             AboutContent(
                 foundedYear = "২০১৬",
                 generalDescriptionBn = "নতুন সাধারণ বিবরণ",
-                generalDescriptionEn = "Updated general overview",
-                historyTitleBn = "ইতিহাস",
-                historyTitleEn = "History",
-                historyBodyBn = "হালনাগাদ ইতিহাস",
-                historyBodyEn = "Updated history",
-                missionTitleBn = "লক্ষ্য",
-                missionTitleEn = "Mission",
-                missionBodyBn = "হালনাগাদ লক্ষ্য",
-                missionBodyEn = "Updated mission",
-                objectivesTitleBn = "উদ্দেশ্য",
-                objectivesTitleEn = "Objectives",
-                objectivesBodyBn = "হালনাগাদ উদ্দেশ্য",
-                objectivesBodyEn = "Updated objectives"
+                generalDescriptionEn = "Updated general overview"
             )
         )
-        dirVm.updatePrimaryChannelLink(
-            isYoutube = true,
-            titleBn = "উদ্ভাবন টিভি অফিসিয়াল",
-            titleEn = "Udvabon TV Official",
-            url = "https://www.youtube.com/@udvabonjoy"
+        dirVm.updateHomeLocation("", "")
+        dirVm.updateTopicsSettings(
+            topicOverrides = mapOf("SUB_HAMD" to "Hamd-e-Bari"),
+            customTopics = listOf(CustomTopicItem("top_1", titleBn = "গজল", titleEn = "Ghazal"))
         )
-        dirVm.upsertCustomLink(
-            existingId = null,
-            titleBn = "উদ্ভাবন পোর্টাল",
-            titleEn = "Udvabon Portal",
-            url = "https://udvabon.example.org"
-        )
+        dirVm.upsertSabekMember(null, "Former Official", "Former Asst Director", "01755556666", "2019-2022", "Founding batch")
         idle()
 
         assertEquals("https://example.com/about_hero.jpg", stuVm.uiState.value.orgSettings.aboutBannerImageUrl)
         assertEquals("২০১৬", stuVm.uiState.value.orgSettings.foundedYear)
-        assertEquals("Udvabon TV Official", stuVm.uiState.value.orgSettings.youtubeTitleEn)
-        assertEquals("Udvabon Portal", stuVm.uiState.value.orgSettings.customLinks.single().titleEn)
+        assertEquals("", stuVm.uiState.value.orgSettings.locationBn)
+        assertEquals("Hamd-e-Bari", stuVm.uiState.value.orgSettings.topicOverrides["SUB_HAMD"])
+        assertEquals("Ghazal", stuVm.uiState.value.orgSettings.customTopics.single().titleEn)
+        assertEquals("Former Official", stuVm.uiState.value.orgSettings.sabekMembers.single().name)
+
+        // User edits own profile details
+        stuVm.updateOwnProfile(
+            fullName = "Edited Student",
+            fatherName = "F Name",
+            motherName = "M Name",
+            mobile = "01799998888",
+            bloodGroup = "AB-",
+            presentAddress = StructuredAddress("A", "B", "C", "D", "E"),
+            permanentAddress = StructuredAddress("A", "B", "C", "D", "E"),
+            facebookLink = "https://facebook.com/stu",
+            dateOfBirth = "02-02-2008",
+            educationalInstitution = "School",
+            photoUri = null,
+            wing = Wing.KISHOR
+        )
+        idle()
+        assertEquals("Edited Student", stuVm.uiState.value.activeUser?.fullName)
+        assertEquals("AB-", stuVm.uiState.value.activeUser?.bloodGroup)
     }
 
     @Test
-    fun `secretariat group chat and director officials only notices enforce role visibility`() {
+    fun `secretariat, program prep chat, and director officials only notices enforce role visibility`() {
         val repo = FakeUdvabonCloudRepository()
-        val dirVm = newVm(repo, "uid_dir")
-        dirVm.registerUser("Director", mobile = "0171", gmail = "d@g.com", photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.DIRECTOR)
-        idle()
-
-        val asstVm = newVm(repo, "uid_asst")
-        asstVm.registerUser("Asst", mobile = "0172", gmail = "a@g.com", photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.ASSISTANT_DIRECTOR)
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL)
+        dirVm.registerUser("Director", mobile = "0171", gmail = FIXED_DIRECTOR_EMAIL, photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.DIRECTOR)
         idle()
 
         val shishuDirVm = newVm(repo, "uid_shishu")
@@ -516,40 +588,107 @@ class ExampleRobolectricTest {
         stuVm.registerUser("Student", mobile = "0174", gmail = "st@g.com", photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.STUDENT)
         idle()
 
-        // Non-secretariat Shishu Director cannot see Secretariat channel initially
+        // Initially neither Student nor Shishu Dir sees SECRETARIAT or PROGRAM_PREP
         assertFalse(ChatChannel.SECRETARIAT in shishuDirVm.uiState.value.visibleChatChannelsFor(shishuDirVm.uiState.value.activeUser))
+        assertFalse(ChatChannel.PROGRAM_PREP in stuVm.uiState.value.visibleChatChannelsFor(stuVm.uiState.value.activeUser))
 
-        // Assistant Director adds Shishu Director to Secretariat
-        asstVm.setSecretariatMember("uid_shishu", true)
+        // Director adds Shishu Dir to Secretariat and Student to Program Prep
+        dirVm.setSecretariatMember("uid_shishu", true)
+        dirVm.setProgramPrepMember("uid_stu", true)
         idle()
-        assertTrue(ChatChannel.SECRETARIAT in shishuDirVm.uiState.value.visibleChatChannelsFor(shishuDirVm.uiState.value.activeUser))
 
-        shishuDirVm.sendChatMessage(ChatChannel.SECRETARIAT, "Secretariat update check")
+        assertTrue(ChatChannel.SECRETARIAT in shishuDirVm.uiState.value.visibleChatChannelsFor(shishuDirVm.uiState.value.activeUser))
+        assertTrue(ChatChannel.PROGRAM_PREP in stuVm.uiState.value.visibleChatChannelsFor(stuVm.uiState.value.activeUser))
+
+        stuVm.sendChatMessage(ChatChannel.PROGRAM_PREP, "Stage rehearsal check")
         idle()
         assertTrue(
-            dirVm.uiState.value.visibleChatMessagesFor(dirVm.uiState.value.activeUser, ChatChannel.SECRETARIAT)
-                .any { it.text == "Secretariat update check" }
+            dirVm.uiState.value.visibleChatMessagesFor(dirVm.uiState.value.activeUser, ChatChannel.PROGRAM_PREP)
+                .any { it.text == "Stage rehearsal check" }
         )
-        assertTrue(stuVm.uiState.value.visibleChatMessagesFor(stuVm.uiState.value.activeUser, ChatChannel.SECRETARIAT).isEmpty())
 
-        // Director publishes OFFICIALS_ONLY notice -> visible to officials, hidden from students
-        dirVm.publishNotice(
-            titleBn = "গোপন দায়িত্বশীল নির্দেশনা",
-            titleEn = "Internal Officials Directive",
-            bodyBn = "বিস্তারিত",
-            bodyEn = "Details",
-            audience = NoticeAudience.OFFICIALS_ONLY
-        )
+        // OFFICIALS_ONLY notice visible to Shishu Dir, hidden from Student
+        dirVm.publishNotice("দায়িত্বশীল নোটিশ", "Officials Notice", "বিস্তারিত", "Details", NoticeAudience.OFFICIALS_ONLY)
         idle()
         assertTrue(shishuDirVm.uiState.value.visibleNoticesForActiveUser.any { it.audience == NoticeAudience.OFFICIALS_ONLY })
         assertFalse(stuVm.uiState.value.visibleNoticesForActiveUser.any { it.audience == NoticeAudience.OFFICIALS_ONLY })
     }
 
     @Test
+    fun `director can edit link-only media, lyrics with composer & group mode, and drama themes`() {
+        val repo = FakeUdvabonCloudRepository()
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL)
+        dirVm.registerUser("Director", mobile = "0171", gmail = FIXED_DIRECTOR_EMAIL, photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.DIRECTOR)
+        idle()
+
+        val asstVm = newVm(repo, "uid_asst")
+        asstVm.registerUser("Asst", mobile = "0172", gmail = "a@g.com", photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.ASSISTANT_DIRECTOR)
+        idle()
+
+        // Asst adds link-only video + lyric + drama theme
+        asstVm.addMediaAndOptionalLyric(
+            titleBn = "প্রাথমিক ভিডিও",
+            titleEn = "Initial Video",
+            category = ContentCategory.SONG,
+            subCategory = SongSubCategory.HAMD,
+            youtubeUrl = "https://youtube.com/watch?v=abc",
+            artistName = "Udvabon",
+            lyricsText = ""
+        )
+        asstVm.addLyricOnly(
+            titleBn = "গানের লিরিক",
+            titleEn = "Song Lyric",
+            subCategory = SongSubCategory.NAAT,
+            lyricist = "Poet A",
+            composer = "Composer A",
+            singer = "Singer A",
+            performanceMode = PerformanceMode.SOLO,
+            lyricsText = "Line 1\nLine 2",
+            youtubeUrl = null
+        )
+        asstVm.addDramaTheme(
+            titleBn = "প্রথম নাটিকা",
+            titleEn = "First Drama",
+            topic = "Morality",
+            characters = "Karim, Rahim",
+            themeText = "Full script",
+            youtubeUrl = null
+        )
+        idle()
+
+        val media = dirVm.uiState.value.mediaItems.single()
+        val lyric = dirVm.uiState.value.lyrics.single()
+        val drama = dirVm.uiState.value.dramas.single()
+
+        // Non-director cannot edit
+        asstVm.updateLyricItem(lyric.id, "Blocked", "Blocked", SongSubCategory.NAAT, "", "", "", "", PerformanceMode.GROUP, "x", null)
+        asstVm.updateMediaItem(media.id, "Blocked", "Blocked", ContentCategory.SONG, SongSubCategory.HAMD, "", "https://x.com", "")
+        idle()
+        assertEquals("Initial Video", dirVm.uiState.value.mediaItems.single().titleEn)
+        assertEquals(PerformanceMode.SOLO, dirVm.uiState.value.lyrics.single().performanceMode)
+
+        // Director edits media, lyric (composer + Group performance), and drama theme
+        dirVm.updateMediaItem(media.id, "সংশোধিত ভিডিও", "Fixed Video", ContentCategory.SONG, SongSubCategory.EID, "Eid Special", "https://youtube.com/watch?v=fixed", "Udvabon Ensemble")
+        dirVm.updateLyricItem(lyric.id, "সংশোধিত লিরিক", "Fixed Lyric", SongSubCategory.NAAT, "Ramadan", "Poet B", "Composer B", "Udvabon Team", PerformanceMode.GROUP, "Updated verse", "https://youtube.com/watch?v=l")
+        dirVm.updateDramaTheme(drama.id, "সংশোধিত নাটিকা", "Fixed Drama", "Youth", "Karim, Rahim, Hasan", "Updated script", "https://youtube.com/watch?v=d")
+        idle()
+
+        assertEquals("Fixed Video", asstVm.uiState.value.mediaItems.single().titleEn)
+        assertEquals("Composer B", asstVm.uiState.value.lyrics.single().composer)
+        assertEquals(PerformanceMode.GROUP, asstVm.uiState.value.lyrics.single().performanceMode)
+        assertEquals("Fixed Drama", asstVm.uiState.value.dramas.single().titleEn)
+
+        // Director deletes drama
+        dirVm.deleteDramaTheme(drama.id)
+        idle()
+        assertTrue(asstVm.uiState.value.dramas.isEmpty())
+    }
+
+    @Test
     fun `multi post registration approves all posts together and director can manage multiple posts per member`() {
         val repo = FakeUdvabonCloudRepository()
-        val dirVm = newVm(repo, "uid_dir")
-        dirVm.registerUser("Director", mobile = "0171", gmail = "d@g.com", photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.DIRECTOR)
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL)
+        dirVm.registerUser("Director", mobile = "0171", gmail = FIXED_DIRECTOR_EMAIL, photoUri = null, wing = Wing.KISHOR, requestedRole = UserRole.DIRECTOR)
         idle()
 
         dirVm.upsertCustomOfficialPost(null, "প্রচার সম্পাদক", "Publicity Secretary", Wing.KISHOR)
@@ -579,11 +718,227 @@ class ExampleRobolectricTest {
         assertEquals(listOf(UserRole.ASSISTANT_DIRECTOR, UserRole.SHISHU_DIRECTOR), approved.activeBuiltInRoles())
         assertEquals(listOf(publicityPost.id), approved.activeCustomPosts().map { it.id })
 
-        // Deleting custom post preserves remaining built-in roles
         dirVm.deleteCustomOfficialPost(publicityPost.id)
         idle()
         val afterDelete = multiVm.uiState.value.activeUser!!
         assertTrue(afterDelete.activeCustomPosts().isEmpty())
         assertEquals(listOf(UserRole.ASSISTANT_DIRECTOR, UserRole.SHISHU_DIRECTOR), afterDelete.activeBuiltInRoles())
+    }
+
+    @Test
+    fun `sound effects trigger on success, validation errors, program prep chat, notices, and respect toggle & mute`() {
+        val repo = FakeUdvabonCloudRepository()
+        val dirSound = RecordingSoundEffectsPlayer()
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL, soundPlayer = dirSound)
+
+        assertTrue(dirVm.uiState.value.soundEffectsEnabled)
+
+        dirVm.registerUser(
+            fullName = "Director",
+            mobile = "0171",
+            gmail = FIXED_DIRECTOR_EMAIL,
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.DIRECTOR
+        )
+        idle()
+        assertTrue(AppSoundEffect.SUCCESS in dirSound.played)
+
+        // Saving lyric + drama theme plays SUCCESS
+        dirSound.played.clear()
+        dirVm.addLyricOnly(
+            titleBn = "নতুন গান",
+            titleEn = "New Song",
+            subCategory = SongSubCategory.HAMD,
+            lyricist = "L",
+            composer = "C",
+            singer = "S",
+            performanceMode = PerformanceMode.SOLO,
+            lyricsText = "Line 1",
+            youtubeUrl = null
+        )
+        dirVm.addDramaTheme(
+            titleBn = "নাটক",
+            titleEn = "Drama",
+            topic = "Youth",
+            characters = "A, B",
+            themeText = "Theme body",
+            youtubeUrl = null
+        )
+        idle()
+        assertEquals(listOf(AppSoundEffect.SUCCESS, AppSoundEffect.SUCCESS), dirSound.played)
+
+        // Unauthorized Director claim plays ERROR
+        val guestSound = RecordingSoundEffectsPlayer()
+        val guestVm = newVm(repo, "uid_guest", email = "guest@gmail.com", soundPlayer = guestSound)
+        guestVm.registerUser(
+            fullName = "Guest",
+            mobile = "0179",
+            gmail = "guest@gmail.com",
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.DIRECTOR
+        )
+        idle()
+        assertTrue(AppSoundEffect.ERROR in guestSound.played)
+
+        // Program Prep incoming message from member plays CHAT_POP for Director (but own sent msg does not)
+        val prepVm = newVm(repo, "uid_prep", email = "prep@gmail.com", soundPlayer = NoopSoundEffectsPlayer)
+        prepVm.registerUser(
+            fullName = "Prep Member",
+            mobile = "0178",
+            gmail = "prep@gmail.com",
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.STUDENT
+        )
+        idle()
+        dirVm.setProgramPrepMember("uid_prep", true)
+        idle()
+
+        dirSound.played.clear()
+        prepVm.sendChatMessage(ChatChannel.PROGRAM_PREP, "Stage mic ready!")
+        idle()
+        assertEquals(listOf(AppSoundEffect.CHAT_POP), dirSound.played)
+
+        // Director's own message does NOT trigger CHAT_POP on Director's client
+        dirSound.played.clear()
+        dirVm.sendChatMessage(ChatChannel.PROGRAM_PREP, "Received!")
+        idle()
+        assertFalse(AppSoundEffect.CHAT_POP in dirSound.played)
+
+        // Turning off sound effects disables playback
+        dirSound.played.clear()
+        dirSound.rawCalls.clear()
+        dirVm.setSoundEffectsEnabled(false)
+        idle()
+        assertFalse(dirVm.uiState.value.soundEffectsEnabled)
+
+        dirVm.updateHomeLocation("জয়পুরহাট", "Joypurhat")
+        idle()
+        assertTrue(dirSound.played.isEmpty())
+        assertTrue(dirSound.rawCalls.any { it == (AppSoundEffect.SUCCESS to false) })
+
+        // AndroidSoundEffectsPlayer respects silent/vibrate modes without throwing
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val realPlayer = AndroidSoundEffectsPlayer(app)
+        audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+        realPlayer.play(AppSoundEffect.ERROR, enabled = true)
+        audioManager.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+        realPlayer.play(AppSoundEffect.CHAT_POP, enabled = true)
+        realPlayer.play(AppSoundEffect.SUCCESS, enabled = false)
+    }
+
+    @Test
+    fun `settings sound toggle confirmation, message alert banners, fullscreen video, and scoped app maker access work cleanly`() {
+        val repo = FakeUdvabonCloudRepository()
+        val dirVm = newVm(repo, "uid_dir", email = FIXED_DIRECTOR_EMAIL, soundPlayer = NoopSoundEffectsPlayer)
+        dirVm.registerUser(
+            fullName = "Director",
+            mobile = "0171",
+            gmail = FIXED_DIRECTOR_EMAIL,
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.DIRECTOR
+        )
+        idle()
+
+        val makerSound = RecordingSoundEffectsPlayer()
+        val makerVm = newVm(repo, "uid_maker", email = APP_MAKER_EMAIL, soundPlayer = makerSound)
+        // Attempting to claim DIRECTOR with App Maker email is strictly blocked
+        makerVm.registerUser(
+            fullName = "App Maker",
+            mobile = "01799",
+            gmail = APP_MAKER_EMAIL,
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.DIRECTOR
+        )
+        idle()
+        assertTrue(AppSoundEffect.ERROR in makerSound.played)
+        assertNull(makerVm.uiState.value.activeUser)
+
+        // Register App Maker cleanly as a normal member
+        makerVm.clearError()
+        makerVm.registerUser(
+            fullName = "App Maker",
+            mobile = "01799",
+            gmail = APP_MAKER_EMAIL,
+            photoUri = null,
+            wing = Wing.KISHOR,
+            requestedRole = UserRole.STUDENT
+        )
+        idle()
+
+        assertTrue(makerVm.uiState.value.isAppMaker)
+        assertFalse(makerVm.uiState.value.isDirector)
+        assertFalse(dirVm.uiState.value.isAppMaker)
+        assertTrue(dirVm.uiState.value.isDirector)
+
+        // Scoped Maker UI customization updates local config & plays SUCCESS without altering OrgSettings
+        val orgBefore = dirVm.uiState.value.orgSettings
+        makerVm.openAppMakerStudio(true)
+        assertTrue(makerVm.uiState.value.isAppMakerStudioOpen)
+        val customConfig = MakerUiConfig(
+            density = MakerUiDensity.COMPACT,
+            cornerStyle = MakerCornerStyle.PILL,
+            glassContrast = MakerGlassContrast.HIGH,
+            fontScale = 1.1f
+        )
+        makerVm.updateMakerUiConfig(customConfig)
+        idle()
+        assertEquals(customConfig, makerVm.uiState.value.makerUiConfig)
+        assertEquals(orgBefore, dirVm.uiState.value.orgSettings)
+
+        makerVm.resetMakerUiConfig()
+        idle()
+        assertEquals(MakerUiConfig(), makerVm.uiState.value.makerUiConfig)
+        assertNotNull(makerVm.uiState.value.statusFeedbackMessage)
+        makerVm.clearStatusFeedback()
+
+        // Settings Sound Effects toggle emits clear confirmation status
+        makerVm.setSoundEffectsEnabled(false)
+        assertFalse(makerVm.uiState.value.soundEffectsEnabled)
+        assertNotNull(makerVm.uiState.value.statusFeedbackMessage)
+        makerVm.clearStatusFeedback()
+
+        makerVm.setSoundEffectsEnabled(true)
+        assertTrue(makerVm.uiState.value.soundEffectsEnabled)
+        assertNotNull(makerVm.uiState.value.statusFeedbackMessage)
+
+        // Unread message notifications & alert banner for incoming messages
+        dirVm.setProgramPrepMember("uid_maker", true)
+        idle()
+        dirVm.sendChatMessage(ChatChannel.PROGRAM_PREP, "Rehearsal starts at 4 PM")
+        idle()
+        assertEquals(1, makerVm.uiState.value.unreadChatCount)
+        assertEquals(1, makerVm.uiState.value.unreadProgramPrepCount)
+        assertEquals("Rehearsal starts at 4 PM", makerVm.uiState.value.latestMessageBanner?.text)
+
+        makerVm.openMessageFromBanner(makerVm.uiState.value.latestMessageBanner!!)
+        assertTrue(makerVm.uiState.value.isProgramPrepChatOpen)
+        assertEquals(0, makerVm.uiState.value.unreadProgramPrepCount)
+        assertNull(makerVm.uiState.value.latestMessageBanner)
+
+        // Regular wing message clears when switching to Chat tab
+        dirVm.sendChatMessage(ChatChannel.KISHOR, "Kishor group update")
+        idle()
+        assertEquals(1, makerVm.uiState.value.unreadChatCount)
+        makerVm.selectTab(BottomTab.CHAT)
+        assertEquals(0, makerVm.uiState.value.unreadChatCount)
+
+        // Fullscreen Home Video state opens & exits cleanly
+        val sampleMedia = MediaContent(
+            id = "med_test",
+            titleBn = "হামদ",
+            titleEn = "Hamd",
+            category = ContentCategory.SONG,
+            youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        )
+        makerVm.openFullscreenVideo(sampleMedia)
+        assertEquals(sampleMedia, makerVm.uiState.value.fullscreenMedia)
+        makerVm.openFullscreenVideo(null)
+        assertNull(makerVm.uiState.value.fullscreenMedia)
     }
 }

@@ -82,6 +82,7 @@ import com.example.ui.components.UserRoleBadgesRow
 import com.example.ui.theme.DirectorGoldPrimary
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusWarning
+import com.example.util.LocalSoundEffects
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -269,7 +270,7 @@ fun AuthScreen(
     language: AppLanguage,
     initialEmail: String,
     initialName: String,
-    hasActiveDirector: Boolean,
+    isFixedDirectorEmail: Boolean,
     initialSetupComplete: Boolean,
     occupiedActiveRoles: Set<UserRole>,
     customOfficialPosts: List<CustomOfficialPost>,
@@ -283,6 +284,7 @@ fun AuthScreen(
         fatherName: String,
         motherName: String,
         mobile: String,
+        bloodGroup: String,
         address: String,
         presentAddress: StructuredAddress,
         permanentAddress: StructuredAddress,
@@ -302,11 +304,12 @@ fun AuthScreen(
 
     // 1. Profile Photo
     var photoUri by remember { mutableStateOf<String?>(null) }
-    // 2-9 Core Fields in exact order (prefilled from Google Auth where available)
+    // 2-10 Core Fields in exact order (prefilled from Google Auth where available)
     var fullName by remember(initialName) { mutableStateOf(initialName) }
     var fatherName by remember { mutableStateOf("") }
     var motherName by remember { mutableStateOf("") }
     var mobile by remember { mutableStateOf("") }
+    var bloodGroup by remember { mutableStateOf("") }
     var gmail by remember(initialEmail) { mutableStateOf(initialEmail) }
     var facebookLink by remember { mutableStateOf("") }
     var dateOfBirth by remember { mutableStateOf("") }
@@ -329,13 +332,15 @@ fun AuthScreen(
 
     // 12. Wing / Post (Supports single or multiple posts)
     var selectedWing by remember { mutableStateOf(Wing.KISHOR) }
-    var selectedRoles by remember(hasActiveDirector) {
-        mutableStateOf(setOf(if (!hasActiveDirector) UserRole.DIRECTOR else UserRole.STUDENT))
+    var selectedRoles by remember(isFixedDirectorEmail) {
+        mutableStateOf(setOf(if (isFixedDirectorEmail) UserRole.DIRECTOR else UserRole.STUDENT))
     }
-    var selectedCustomPosts by remember(hasActiveDirector) {
+    var selectedCustomPosts by remember(isFixedDirectorEmail) {
         mutableStateOf<List<CustomOfficialPost>>(emptyList())
     }
     var regError by remember { mutableStateOf<String?>(null) }
+    var submitAttempted by remember { mutableStateOf(false) }
+    val soundEffects = LocalSoundEffects.current
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -464,6 +469,21 @@ fun AuthScreen(
                                 }
                             }
                         }
+                        if (com.example.data.model.isAppMakerEmail(initialEmail)) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = strings.appMakerVerifiedAuthNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(14.dp))
@@ -515,10 +535,15 @@ fun AuthScreen(
 
                     Spacer(Modifier.height(10.dp))
                     // 2. নাম (Full Name)
+                    val nameMissing = submitAttempted && fullName.isBlank()
                     OutlinedTextField(
                         value = fullName,
                         onValueChange = { fullName = it; regError = null },
                         label = { Text(strings.fullName) },
+                        isError = nameMissing,
+                        supportingText = if (nameMissing) {
+                            { Text(strings.requiredFieldErrorHint) }
+                        } else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("reg_name_input")
                     )
@@ -542,16 +567,50 @@ fun AuthScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     // 5. মোবাইল নাম্বার (Mobile Number)
+                    val mobileMissing = submitAttempted && mobile.isBlank()
                     OutlinedTextField(
                         value = mobile,
                         onValueChange = { mobile = it; regError = null },
                         label = { Text(strings.mobileNumber) },
+                        isError = mobileMissing,
+                        supportingText = if (mobileMissing) {
+                            { Text(strings.requiredFieldErrorHint) }
+                        } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("reg_mobile_input")
                     )
                     Spacer(Modifier.height(8.dp))
-                    // 6. ইমেইল (Email)
+                    // 6. রক্তের গ্রুপ (Blood Group)
+                    Text(
+                        text = strings.bloodGroupLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-").forEach { bg ->
+                            FilterChip(
+                                selected = bloodGroup.equals(bg, ignoreCase = true),
+                                onClick = { bloodGroup = if (bloodGroup.equals(bg, ignoreCase = true)) "" else bg },
+                                label = { Text(bg) },
+                                modifier = Modifier.testTag("reg_blood_chip_${bg.replace("+", "pos").replace("-", "neg")}")
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = bloodGroup,
+                        onValueChange = { bloodGroup = it },
+                        label = { Text(strings.bloodGroupLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("reg_blood_input")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    // 7. ইমেইল (Email)
                     OutlinedTextField(
                         value = gmail,
                         onValueChange = { gmail = it },
@@ -725,14 +784,15 @@ fun AuthScreen(
                         selectedOfficialBuiltIns.all { it == UserRole.DIRECTOR || it !in occupiedActiveRoles } &&
                         selectedCustomPosts.all { it.id !in occupiedCustomPostIds }
 
+                    val highlightBanner = isFixedDirectorEmail || !initialSetupComplete
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (!hasActiveDirector || !initialSetupComplete)
+                        color = if (highlightBanner)
                             DirectorGoldPrimary.copy(alpha = 0.16f)
                         else MaterialTheme.colorScheme.surfaceVariant,
                         border = BorderStroke(
                             1.dp,
-                            if (!hasActiveDirector || !initialSetupComplete) DirectorGoldPrimary else MaterialTheme.colorScheme.outline
+                            if (highlightBanner) DirectorGoldPrimary else MaterialTheme.colorScheme.outline
                         )
                     ) {
                         Row(
@@ -740,16 +800,16 @@ fun AuthScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (!hasActiveDirector || !initialSetupComplete) Icons.Filled.CheckCircle else Icons.Filled.Lock,
+                                imageVector = if (highlightBanner) Icons.Filled.CheckCircle else Icons.Filled.Lock,
                                 contentDescription = null,
-                                tint = if (!hasActiveDirector || !initialSetupComplete) DirectorGoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (highlightBanner) DirectorGoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
+                                    isFixedDirectorEmail -> strings.fixedDirectorUnlockedNote
                                     !initialSetupComplete -> strings.initialSetupDirectNote
-                                    !hasActiveDirector -> strings.firstDirectorUnlockedNote
                                     else -> strings.directorLockedNote
                                 },
                                 style = MaterialTheme.typography.bodySmall
@@ -765,7 +825,7 @@ fun AuthScreen(
                         UserRole.entries
                             .filter { it != UserRole.CUSTOM_OFFICIAL }
                             .forEach { role ->
-                                val isDirectorLocked = role == UserRole.DIRECTOR && hasActiveDirector
+                                val isDirectorLocked = role == UserRole.DIRECTOR
                                 val isSelected = if (role == UserRole.STUDENT) {
                                     !hasAnyOfficialSelected
                                 } else {
@@ -852,7 +912,7 @@ fun AuthScreen(
                         }
                     }
 
-                    if (hasAnyOfficialSelected && hasActiveDirector && !isInitialDirectAvailable) {
+                    if (hasAnyOfficialSelected && !isFixedDirectorEmail && !isInitialDirectAvailable) {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = strings.officialApprovalNote,
@@ -877,11 +937,13 @@ fun AuthScreen(
                         enabled = !isSubmitting,
                         onClick = {
                             if (fullName.isBlank() || mobile.isBlank()) {
+                                submitAttempted = true
                                 regError = if (language == AppLanguage.BN) {
                                     "অনুগ্রহ করে নাম ও মোবাইল নাম্বার পূরণ করুন।"
                                 } else {
                                     "Please enter your full name and mobile number."
                                 }
+                                soundEffects.playError()
                                 return@Button
                             }
                             val present = StructuredAddress(
@@ -911,6 +973,7 @@ fun AuthScreen(
                                 fatherName,
                                 motherName,
                                 mobile,
+                                bloodGroup,
                                 present.formatted().ifBlank { "জয়পুরহাট" },
                                 present,
                                 permanent,

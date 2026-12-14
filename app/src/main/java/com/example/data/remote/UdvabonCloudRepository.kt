@@ -10,12 +10,16 @@ import com.example.data.model.ComplaintSuggestion
 import com.example.data.model.ContentCategory
 import com.example.data.model.CustomLinkItem
 import com.example.data.model.CustomOfficialPost
+import com.example.data.model.CustomTopicItem
+import com.example.data.model.DramaItem
 import com.example.data.model.LyricItem
 import com.example.data.model.MediaContent
 import com.example.data.model.NoticeAudience
 import com.example.data.model.NoticeItem
 import com.example.data.model.OrgSettings
+import com.example.data.model.PerformanceMode
 import com.example.data.model.PopupBanner
+import com.example.data.model.SabekMember
 import com.example.data.model.SongSubCategory
 import com.example.data.model.StructuredAddress
 import com.example.data.model.UserAccount
@@ -49,6 +53,7 @@ interface UdvabonCloudRepository {
     fun observeDirectoryUsers(uid: String, isOfficial: Boolean): Flow<Result<List<UserAccount>>>
     fun observeMedia(): Flow<Result<List<MediaContent>>>
     fun observeLyrics(): Flow<Result<List<LyricItem>>>
+    fun observeDramas(): Flow<Result<List<DramaItem>>>
     fun observeNotices(isOfficial: Boolean): Flow<Result<List<NoticeItem>>>
     fun observeChats(channels: List<ChatChannel>, currentUid: String): Flow<Result<List<ChatMessage>>>
     fun observeApplications(uid: String, isOfficial: Boolean): Flow<Result<List<ApplicationLetter>>>
@@ -56,7 +61,7 @@ interface UdvabonCloudRepository {
 
     suspend fun registerUser(
         user: UserAccount,
-        isFirstDirectorOnboarding: Boolean,
+        isDirectorOnboarding: Boolean,
         orgConfigState: OrgConfigState
     ): Result<Unit>
 
@@ -70,12 +75,12 @@ interface UdvabonCloudRepository {
         isSecretariat: Boolean
     ): Result<Unit>
 
-    suspend fun deleteUserAccount(userId: String): Result<Unit>
-
-    suspend fun handoverDirector(
-        outgoingDirector: UserAccount,
-        incomingDirector: UserAccount
+    suspend fun updateProgramPrepMember(
+        userId: String,
+        isProgramPrepMember: Boolean
     ): Result<Unit>
+
+    suspend fun deleteUserAccount(userId: String): Result<Unit>
 
     suspend fun saveOrgSettings(
         updatedSettings: OrgSettings,
@@ -83,7 +88,13 @@ interface UdvabonCloudRepository {
     ): Result<Unit>
 
     suspend fun addMedia(media: MediaContent, addedById: String): Result<Unit>
+    suspend fun updateMedia(media: MediaContent): Result<Unit>
+    suspend fun deleteMedia(mediaId: String): Result<Unit>
     suspend fun addLyric(lyric: LyricItem, addedById: String): Result<Unit>
+    suspend fun updateLyric(lyric: LyricItem): Result<Unit>
+    suspend fun addDrama(drama: DramaItem, addedById: String): Result<Unit>
+    suspend fun updateDrama(drama: DramaItem): Result<Unit>
+    suspend fun deleteDrama(dramaId: String): Result<Unit>
     suspend fun addNotice(notice: NoticeItem, authorId: String): Result<Unit>
     suspend fun addChatMessage(message: ChatMessage): Result<Unit>
     suspend fun toggleChatReaction(messageId: String, emoji: String, uid: String): Result<Unit>
@@ -105,6 +116,7 @@ class FirestoreUdvabonRepository(
         const val COL_ROSTER = "roster"
         const val COL_MEDIA = "media"
         const val COL_LYRICS = "lyrics"
+        const val COL_DRAMAS = "dramas"
         const val COL_NOTICES = "notices"
         const val COL_CHATS = "chats"
         const val COL_APPLICATIONS = "applications"
@@ -269,6 +281,26 @@ class FirestoreUdvabonRepository(
         awaitClose { listener.remove() }
     }
 
+    override fun observeDramas(): Flow<Result<List<DramaItem>>> = callbackFlow {
+        val listener = firestore.collection(COL_DRAMAS)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    try {
+                        handleFirestoreError(error, OperationType.LIST, COL_DRAMAS, auth)
+                    } catch (e: Exception) {
+                        trySend(Result.failure(e))
+                    }
+                    return@addSnapshotListener
+                }
+                val items = snapshot?.documents?.mapNotNull { doc ->
+                    runCatching { parseDrama(doc) }.getOrNull()
+                } ?: emptyList()
+                trySend(Result.success(items))
+            }
+        awaitClose { listener.remove() }
+    }
+
     override fun observeNotices(isOfficial: Boolean): Flow<Result<List<NoticeItem>>> = callbackFlow {
         val query = if (isOfficial) {
             firestore.collection(COL_NOTICES)
@@ -381,12 +413,12 @@ class FirestoreUdvabonRepository(
 
     override suspend fun registerUser(
         user: UserAccount,
-        isFirstDirectorOnboarding: Boolean,
+        isDirectorOnboarding: Boolean,
         orgConfigState: OrgConfigState
     ): Result<Unit> {
         return runFirestoreWrite(OperationType.CREATE, "$COL_USERS/${user.id}") {
             val batch = firestore.batch()
-            if (isFirstDirectorOnboarding) {
+            if (isDirectorOnboarding) {
                 val orgRef = firestore.collection(COL_ORG_SETTINGS).document(DOC_CONFIG)
                 if (!orgConfigState.existsInCloud) {
                     batch.set(
@@ -451,39 +483,27 @@ class FirestoreUdvabonRepository(
         }
     }
 
+    override suspend fun updateProgramPrepMember(
+        userId: String,
+        isProgramPrepMember: Boolean
+    ): Result<Unit> {
+        return runFirestoreWrite(OperationType.UPDATE, "$COL_USERS/$userId") {
+            val updates = mapOf(
+                "isProgramPrepMember" to isProgramPrepMember,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val batch = firestore.batch()
+            batch.update(firestore.collection(COL_USERS).document(userId), updates)
+            batch.update(firestore.collection(COL_ROSTER).document(userId), updates)
+            batch.commit().await()
+        }
+    }
+
     override suspend fun deleteUserAccount(userId: String): Result<Unit> {
         return runFirestoreWrite(OperationType.DELETE, "$COL_USERS/$userId") {
             val batch = firestore.batch()
             batch.delete(firestore.collection(COL_USERS).document(userId))
             batch.delete(firestore.collection(COL_ROSTER).document(userId))
-            batch.commit().await()
-        }
-    }
-
-    override suspend fun handoverDirector(
-        outgoingDirector: UserAccount,
-        incomingDirector: UserAccount
-    ): Result<Unit> {
-        return runFirestoreWrite(OperationType.WRITE, "$COL_USERS/${incomingDirector.id}") {
-            val batch = firestore.batch()
-            addBatchUserAndRosterUpdate(
-                batch = batch,
-                user = outgoingDirector,
-                clearedOptionalFields = setOf("customPostId", "requestedCustomPostId")
-            )
-            addBatchUserAndRosterUpdate(
-                batch = batch,
-                user = incomingDirector,
-                clearedOptionalFields = emptySet()
-            )
-            batch.update(
-                firestore.collection(COL_ORG_SETTINGS).document(DOC_CONFIG),
-                mapOf(
-                    "hasDirector" to true,
-                    "directorUid" to incomingDirector.id,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
             batch.commit().await()
         }
     }
@@ -525,15 +545,38 @@ class FirestoreUdvabonRepository(
                 put("titleEn", media.titleEn.take(200))
                 put("category", media.category.name)
                 put("subCategory", media.subCategory.name)
+                if (media.topicLabel.isNotBlank()) put("topicLabel", media.topicLabel.take(80))
                 put("youtubeUrl", media.youtubeUrl.take(500))
                 media.lyricId?.takeIf { it.isNotBlank() }?.let { put("lyricId", it.take(128)) }
                 put("artistName", media.artistName.take(160))
                 put("addedById", addedById)
-                put("addedByName", media.addedByName.ifBlank { "USSS" }.take(120))
+                put("addedByName", media.addedByName.ifBlank { "Udvabon" }.take(120))
                 put("createdAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             firestore.collection(COL_MEDIA).document(media.id).set(payload).await()
+        }
+    }
+
+    override suspend fun updateMedia(media: MediaContent): Result<Unit> {
+        return runFirestoreWrite(OperationType.UPDATE, "$COL_MEDIA/${media.id}") {
+            val updates = buildMap<String, Any> {
+                put("titleBn", media.titleBn.take(200))
+                put("titleEn", media.titleEn.take(200))
+                put("category", media.category.name)
+                put("subCategory", media.subCategory.name)
+                put("topicLabel", media.topicLabel.take(80))
+                put("youtubeUrl", media.youtubeUrl.take(500))
+                put("artistName", media.artistName.take(160))
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            firestore.collection(COL_MEDIA).document(media.id).update(updates).await()
+        }
+    }
+
+    override suspend fun deleteMedia(mediaId: String): Result<Unit> {
+        return runFirestoreWrite(OperationType.DELETE, "$COL_MEDIA/$mediaId") {
+            firestore.collection(COL_MEDIA).document(mediaId).delete().await()
         }
     }
 
@@ -543,16 +586,79 @@ class FirestoreUdvabonRepository(
                 put("titleBn", lyric.titleBn.take(200))
                 put("titleEn", lyric.titleEn.take(200))
                 put("subCategory", lyric.subCategory.name)
+                if (lyric.topicLabel.isNotBlank()) put("topicLabel", lyric.topicLabel.take(80))
                 put("lyricist", lyric.lyricist.take(160))
+                put("composer", lyric.composer.take(160))
                 put("singer", lyric.singer.take(160))
+                put("performanceMode", lyric.performanceMode.name)
                 put("lyricsText", lyric.lyricsText.take(15000))
                 lyric.youtubeUrl?.takeIf { it.isNotBlank() }?.let { put("youtubeUrl", it.take(500)) }
                 put("addedById", addedById)
-                put("addedByName", lyric.addedByName.ifBlank { "USSS" }.take(120))
+                put("addedByName", lyric.addedByName.ifBlank { "Udvabon" }.take(120))
                 put("createdAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             firestore.collection(COL_LYRICS).document(lyric.id).set(payload).await()
+        }
+    }
+
+    override suspend fun updateLyric(lyric: LyricItem): Result<Unit> {
+        return runFirestoreWrite(OperationType.UPDATE, "$COL_LYRICS/${lyric.id}") {
+            val updates = buildMap<String, Any> {
+                put("titleBn", lyric.titleBn.take(200))
+                put("titleEn", lyric.titleEn.take(200))
+                put("subCategory", lyric.subCategory.name)
+                put("topicLabel", lyric.topicLabel.take(80))
+                put("lyricist", lyric.lyricist.take(160))
+                put("composer", lyric.composer.take(160))
+                put("singer", lyric.singer.take(160))
+                put("performanceMode", lyric.performanceMode.name)
+                put("lyricsText", lyric.lyricsText.take(15000))
+                val yt = lyric.youtubeUrl?.takeIf { it.isNotBlank() }
+                if (yt != null) put("youtubeUrl", yt.take(500)) else put("youtubeUrl", FieldValue.delete())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            firestore.collection(COL_LYRICS).document(lyric.id).update(updates).await()
+        }
+    }
+
+    override suspend fun addDrama(drama: DramaItem, addedById: String): Result<Unit> {
+        return runFirestoreWrite(OperationType.CREATE, "$COL_DRAMAS/${drama.id}") {
+            val payload = buildMap<String, Any> {
+                put("titleBn", drama.titleBn.take(200))
+                put("titleEn", drama.titleEn.take(200))
+                put("topic", drama.topic.take(80))
+                put("characters", drama.characters.take(2000))
+                put("themeText", drama.themeText.take(15000))
+                drama.youtubeUrl?.takeIf { it.isNotBlank() }?.let { put("youtubeUrl", it.take(500)) }
+                put("addedById", addedById)
+                put("addedByName", drama.addedByName.ifBlank { "Udvabon" }.take(120))
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            firestore.collection(COL_DRAMAS).document(drama.id).set(payload).await()
+        }
+    }
+
+    override suspend fun updateDrama(drama: DramaItem): Result<Unit> {
+        return runFirestoreWrite(OperationType.UPDATE, "$COL_DRAMAS/${drama.id}") {
+            val updates = buildMap<String, Any> {
+                put("titleBn", drama.titleBn.take(200))
+                put("titleEn", drama.titleEn.take(200))
+                put("topic", drama.topic.take(80))
+                put("characters", drama.characters.take(2000))
+                put("themeText", drama.themeText.take(15000))
+                val yt = drama.youtubeUrl?.takeIf { it.isNotBlank() }
+                if (yt != null) put("youtubeUrl", yt.take(500)) else put("youtubeUrl", FieldValue.delete())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            firestore.collection(COL_DRAMAS).document(drama.id).update(updates).await()
+        }
+    }
+
+    override suspend fun deleteDrama(dramaId: String): Result<Unit> {
+        return runFirestoreWrite(OperationType.DELETE, "$COL_DRAMAS/$dramaId") {
+            firestore.collection(COL_DRAMAS).document(dramaId).delete().await()
         }
     }
 
@@ -564,7 +670,7 @@ class FirestoreUdvabonRepository(
                 put("bodyBn", notice.bodyBn.take(5000))
                 put("bodyEn", notice.bodyEn.take(5000))
                 put("authorId", authorId)
-                put("authorName", notice.authorName.ifBlank { "USSS" }.take(120))
+                put("authorName", notice.authorName.ifBlank { "Udvabon" }.take(120))
                 put("authorRole", notice.authorRole.name)
                 put("authorCustomTitle", notice.authorCustomTitle.take(160))
                 put("audience", notice.audience.name)
@@ -736,6 +842,8 @@ class FirestoreUdvabonRepository(
         put("permanentAddress", addressToMap(user.permanentAddress))
         put("gmail", user.gmail.take(160))
         put("facebookLink", user.facebookLink.take(300))
+        put("bloodGroup", user.bloodGroup.take(20))
+        put("memberId", user.memberId.take(30))
         put("dateOfBirth", user.dateOfBirth.take(40))
         put("educationalInstitution", user.educationalInstitution.take(200))
         user.photoUri?.takeIf { it.isNotBlank() }?.let { put("photoUri", it.take(1000)) }
@@ -754,6 +862,7 @@ class FirestoreUdvabonRepository(
         put("requestedAdditionalCustomPosts", user.requestedAdditionalCustomPosts.map(::customPostToMap))
         put("status", user.status.name)
         put("isSecretariat", user.isSecretariat)
+        put("isProgramPrepMember", user.isProgramPrepMember)
         user.suspendedUntilMillis?.let { put("suspendedUntilMillis", it) }
         user.suspensionReason?.takeIf { it.isNotBlank() }?.let { put("suspensionReason", it.take(300)) }
         put("joinedAtMillis", user.joinedAtMillis)
@@ -774,6 +883,8 @@ class FirestoreUdvabonRepository(
         put("permanentAddress", addressToMap(user.permanentAddress))
         put("gmail", user.gmail.take(160))
         put("facebookLink", user.facebookLink.take(300))
+        put("bloodGroup", user.bloodGroup.take(20))
+        put("memberId", user.memberId.take(30))
         put("dateOfBirth", user.dateOfBirth.take(40))
         put("educationalInstitution", user.educationalInstitution.take(200))
         val photo = user.photoUri?.takeIf { it.isNotBlank() }
@@ -803,6 +914,7 @@ class FirestoreUdvabonRepository(
         put("requestedAdditionalCustomPosts", user.requestedAdditionalCustomPosts.map(::customPostToMap))
         put("status", user.status.name)
         put("isSecretariat", user.isSecretariat)
+        put("isProgramPrepMember", user.isProgramPrepMember)
 
         val suspUntil = user.suspendedUntilMillis
         if (suspUntil != null) put("suspendedUntilMillis", suspUntil)
@@ -820,6 +932,8 @@ class FirestoreUdvabonRepository(
         put("uid", user.id)
         put("fullName", user.fullName.take(120))
         user.photoUri?.takeIf { it.isNotBlank() }?.let { put("photoUri", it.take(1000)) }
+        put("bloodGroup", user.bloodGroup.take(20))
+        put("memberId", user.memberId.take(30))
         put("wing", user.wing.name)
         put("role", user.role.name)
         put("additionalRoles", user.additionalRoles.map { it.name })
@@ -829,6 +943,7 @@ class FirestoreUdvabonRepository(
         put("customPostTitleEn", user.customPostTitleEn.take(120))
         put("status", user.status.name)
         put("isSecretariat", user.isSecretariat)
+        put("isProgramPrepMember", user.isProgramPrepMember)
         put("joinedAtMillis", user.joinedAtMillis)
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
@@ -843,6 +958,8 @@ class FirestoreUdvabonRepository(
         if (photo != null) put("photoUri", photo.take(1000))
         else if ("photoUri" in clearedOptionalFields) put("photoUri", FieldValue.delete())
 
+        put("bloodGroup", user.bloodGroup.take(20))
+        put("memberId", user.memberId.take(30))
         put("wing", user.wing.name)
         put("role", user.role.name)
         put("additionalRoles", user.additionalRoles.map { it.name })
@@ -856,6 +973,7 @@ class FirestoreUdvabonRepository(
         put("customPostTitleEn", user.customPostTitleEn.take(120))
         put("status", user.status.name)
         put("isSecretariat", user.isSecretariat)
+        put("isProgramPrepMember", user.isProgramPrepMember)
         put("joinedAtMillis", user.joinedAtMillis)
         put("updatedAt", FieldValue.serverTimestamp())
     }
@@ -882,6 +1000,9 @@ class FirestoreUdvabonRepository(
         put("facebookPageUrl", settings.facebookPageUrl.take(500))
         put("customOfficialPosts", settings.customOfficialPosts.map(::customPostToMap))
         put("customLinks", settings.customLinks.map(::customLinkToMap))
+        put("customTopics", settings.customTopics.map(::customTopicToMap))
+        put("topicOverrides", settings.topicOverrides)
+        put("sabekMembers", settings.sabekMembers.map(::sabekMemberToMap))
         put("aboutContent", aboutContentToMap(settings.aboutContent))
         settings.activePopup?.let { put("activePopup", popupToMap(it)) }
         put("initialSetupComplete", settings.initialSetupComplete)
@@ -913,6 +1034,22 @@ class FirestoreUdvabonRepository(
         "titleBn" to link.titleBn.take(120),
         "titleEn" to link.titleEn.take(120),
         "url" to link.url.take(500)
+    )
+
+    private fun customTopicToMap(topic: CustomTopicItem): Map<String, Any> = mapOf(
+        "id" to topic.id,
+        "scope" to topic.scope.take(30),
+        "titleBn" to topic.titleBn.take(80),
+        "titleEn" to topic.titleEn.take(80)
+    )
+
+    private fun sabekMemberToMap(sabek: SabekMember): Map<String, Any> = mapOf(
+        "id" to sabek.id,
+        "name" to sabek.name.take(120),
+        "postTitle" to sabek.postTitle.take(120),
+        "mobile" to sabek.mobile.take(30),
+        "tenure" to sabek.tenure.take(80),
+        "note" to sabek.note.take(400)
     )
 
     private fun aboutContentToMap(about: AboutContent): Map<String, Any> = mapOf(
@@ -957,6 +1094,18 @@ class FirestoreUdvabonRepository(
         val customLinks = (data["customLinks"] as? List<*>)?.mapNotNull { item ->
             (item as? Map<*, *>)?.let(::parseCustomLinkMap)
         } ?: emptyList()
+        val customTopics = (data["customTopics"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let(::parseCustomTopicMap)
+        } ?: emptyList()
+        val topicOverrides = (data["topicOverrides"] as? Map<*, *>)
+            ?.mapNotNull { (k, v) ->
+                val ks = k as? String
+                val vs = v as? String
+                if (!ks.isNullOrBlank() && vs != null) ks to vs else null
+            }?.toMap() ?: emptyMap()
+        val sabekMembers = (data["sabekMembers"] as? List<*>)?.mapNotNull { item ->
+            (item as? Map<*, *>)?.let(::parseSabekMemberMap)
+        } ?: emptyList()
         val aboutMap = data["aboutContent"] as? Map<*, *>
         val about = if (aboutMap != null) parseAboutContentMap(aboutMap) else defaults.aboutContent
         val popupMap = data["activePopup"] as? Map<*, *>
@@ -979,6 +1128,9 @@ class FirestoreUdvabonRepository(
             facebookPageUrl = (data["facebookPageUrl"] as? String)?.ifBlank { defaults.facebookPageUrl } ?: defaults.facebookPageUrl,
             customOfficialPosts = customPosts,
             customLinks = customLinks,
+            customTopics = customTopics,
+            topicOverrides = topicOverrides,
+            sabekMembers = sabekMembers,
             aboutContent = about,
             initialSetupComplete = (data["initialSetupComplete"] as? Boolean) ?: false,
             appsScriptWebAppUrl = (data["appsScriptWebAppUrl"] as? String) ?: "",
@@ -1011,6 +1163,8 @@ class FirestoreUdvabonRepository(
             permanentAddress = parseAddressMap(data["permanentAddress"] as? Map<*, *>),
             gmail = (data["gmail"] as? String) ?: "",
             facebookLink = (data["facebookLink"] as? String) ?: "",
+            bloodGroup = (data["bloodGroup"] as? String) ?: "",
+            memberId = (data["memberId"] as? String) ?: "",
             dateOfBirth = (data["dateOfBirth"] as? String) ?: "",
             educationalInstitution = (data["educationalInstitution"] as? String) ?: "",
             photoUri = data["photoUri"] as? String,
@@ -1029,6 +1183,7 @@ class FirestoreUdvabonRepository(
             requestedAdditionalCustomPosts = parseCustomPostList(data["requestedAdditionalCustomPosts"]),
             status = status,
             isSecretariat = (data["isSecretariat"] as? Boolean) ?: false,
+            isProgramPrepMember = (data["isProgramPrepMember"] as? Boolean) ?: false,
             suspendedUntilMillis = (data["suspendedUntilMillis"] as? Number)?.toLong(),
             suspensionReason = data["suspensionReason"] as? String,
             joinedAtMillis = (data["joinedAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis()
@@ -1047,6 +1202,8 @@ class FirestoreUdvabonRepository(
             fullName = (data["fullName"] as? String) ?: "",
             mobile = "",
             gmail = "",
+            bloodGroup = (data["bloodGroup"] as? String) ?: "",
+            memberId = (data["memberId"] as? String) ?: "",
             photoUri = data["photoUri"] as? String,
             wing = wing,
             role = role,
@@ -1058,6 +1215,7 @@ class FirestoreUdvabonRepository(
             customPostTitleEn = (data["customPostTitleEn"] as? String) ?: "",
             status = status,
             isSecretariat = (data["isSecretariat"] as? Boolean) ?: false,
+            isProgramPrepMember = (data["isProgramPrepMember"] as? Boolean) ?: false,
             joinedAtMillis = (data["joinedAtMillis"] as? Number)?.toLong() ?: System.currentTimeMillis()
         )
     }
@@ -1070,6 +1228,7 @@ class FirestoreUdvabonRepository(
             titleEn = (data["titleEn"] as? String) ?: "",
             category = parseEnum((data["category"] as? String), ContentCategory.SONG),
             subCategory = parseEnum((data["subCategory"] as? String), SongSubCategory.ALL),
+            topicLabel = (data["topicLabel"] as? String) ?: "",
             youtubeUrl = (data["youtubeUrl"] as? String) ?: "",
             lyricId = data["lyricId"] as? String,
             artistName = (data["artistName"] as? String) ?: "",
@@ -1085,9 +1244,27 @@ class FirestoreUdvabonRepository(
             titleBn = (data["titleBn"] as? String) ?: "",
             titleEn = (data["titleEn"] as? String) ?: "",
             subCategory = parseEnum((data["subCategory"] as? String), SongSubCategory.HAMD),
+            topicLabel = (data["topicLabel"] as? String) ?: "",
             lyricist = (data["lyricist"] as? String) ?: "",
+            composer = (data["composer"] as? String) ?: "",
             singer = (data["singer"] as? String) ?: "",
+            performanceMode = parseEnum((data["performanceMode"] as? String), PerformanceMode.SOLO),
             lyricsText = (data["lyricsText"] as? String) ?: "",
+            youtubeUrl = data["youtubeUrl"] as? String,
+            addedByName = (data["addedByName"] as? String) ?: "",
+            updatedAtMillis = timestampToMillis(data["updatedAt"])
+        )
+    }
+
+    private fun parseDrama(doc: DocumentSnapshot): DramaItem {
+        val data = doc.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE).orEmpty()
+        return DramaItem(
+            id = doc.id,
+            titleBn = (data["titleBn"] as? String) ?: "",
+            titleEn = (data["titleEn"] as? String) ?: "",
+            topic = (data["topic"] as? String) ?: "",
+            characters = (data["characters"] as? String) ?: "",
+            themeText = (data["themeText"] as? String) ?: "",
             youtubeUrl = data["youtubeUrl"] as? String,
             addedByName = (data["addedByName"] as? String) ?: "",
             updatedAtMillis = timestampToMillis(data["updatedAt"])
@@ -1220,6 +1397,28 @@ class FirestoreUdvabonRepository(
             titleBn = (map["titleBn"] as? String) ?: "",
             titleEn = (map["titleEn"] as? String) ?: "",
             url = (map["url"] as? String) ?: ""
+        )
+    }
+
+    private fun parseCustomTopicMap(map: Map<*, *>): CustomTopicItem? {
+        val id = (map["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        return CustomTopicItem(
+            id = id,
+            scope = (map["scope"] as? String) ?: "SONG_SUB",
+            titleBn = (map["titleBn"] as? String) ?: "",
+            titleEn = (map["titleEn"] as? String) ?: ""
+        )
+    }
+
+    private fun parseSabekMemberMap(map: Map<*, *>): SabekMember? {
+        val id = (map["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        return SabekMember(
+            id = id,
+            name = (map["name"] as? String) ?: "",
+            postTitle = (map["postTitle"] as? String) ?: "",
+            mobile = (map["mobile"] as? String) ?: "",
+            tenure = (map["tenure"] as? String) ?: "",
+            note = (map["note"] as? String) ?: ""
         )
     }
 

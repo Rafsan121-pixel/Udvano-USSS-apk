@@ -9,7 +9,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.example.data.model.AppThemeOption
+import com.example.data.model.MakerGlassContrast
+import com.example.data.model.MakerUiConfig
 
 @Immutable
 data class GlassTokens(
@@ -30,6 +34,10 @@ data class GlassTokens(
 
 val LocalGlassTokens = staticCompositionLocalOf {
     glassTokensFor(AppThemeOption.GREEN)
+}
+
+val LocalMakerUiConfig = staticCompositionLocalOf {
+    MakerUiConfig()
 }
 
 fun glassTokensFor(option: AppThemeOption): GlassTokens = when (option) {
@@ -230,15 +238,40 @@ fun colorSchemeFor(option: AppThemeOption): ColorScheme = when (option) {
     )
 }
 
+private fun applyMakerContrast(tokens: GlassTokens, contrast: MakerGlassContrast): GlassTokens = when (contrast) {
+    MakerGlassContrast.STANDARD -> tokens
+    MakerGlassContrast.SOFT -> tokens.copy(
+        glassSurface = tokens.glassSurface.copy(alpha = if (tokens.isDark) 0.78f else 0.84f),
+        glassSurfaceStrong = tokens.glassSurfaceStrong.copy(alpha = if (tokens.isDark) 0.86f else 0.90f),
+        glassBorder = tokens.glassBorder.copy(alpha = 0.48f)
+    )
+    MakerGlassContrast.HIGH -> tokens.copy(
+        glassSurface = tokens.glassSurface.copy(alpha = 0.98f),
+        glassSurfaceStrong = tokens.glassSurfaceStrong.copy(alpha = 1.0f),
+        glassBorder = tokens.accentColor.copy(alpha = 0.82f)
+    )
+}
+
 @Composable
 fun UdvabonTheme(
     themeOption: AppThemeOption = AppThemeOption.GREEN,
+    makerUiConfig: MakerUiConfig = MakerUiConfig(),
     content: @Composable () -> Unit
 ) {
-    val glassTokens = glassTokensFor(themeOption)
+    val baseGlassTokens = glassTokensFor(themeOption)
+    val glassTokens = applyMakerContrast(baseGlassTokens, makerUiConfig.glassContrast)
     val colorScheme = colorSchemeFor(themeOption)
+    val baseDensity = LocalDensity.current
+    val effectiveDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * makerUiConfig.fontScale.coerceIn(0.85f, 1.20f)
+    )
 
-    CompositionLocalProvider(LocalGlassTokens provides glassTokens) {
+    CompositionLocalProvider(
+        LocalGlassTokens provides glassTokens,
+        LocalMakerUiConfig provides makerUiConfig,
+        LocalDensity provides effectiveDensity
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,

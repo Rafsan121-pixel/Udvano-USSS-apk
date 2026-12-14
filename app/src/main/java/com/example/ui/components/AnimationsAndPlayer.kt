@@ -1,15 +1,22 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -36,25 +43,41 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,11 +96,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.i18n.LocalStrings
@@ -404,7 +432,8 @@ fun YouTubeEmbeddedCardPlayer(
     title: String,
     isOnline: Boolean,
     onOpenOfflineLyrics: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEnterFullscreen: (() -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val glass = LocalGlassTokens.current
@@ -464,7 +493,12 @@ fun YouTubeEmbeddedCardPlayer(
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                callback?.onCustomViewHidden()
+                                onEnterFullscreen?.invoke()
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 isWebLoading = false
@@ -514,6 +548,32 @@ fun YouTubeEmbeddedCardPlayer(
                             text = strings.loadingContent,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White
+                        )
+                    }
+                }
+            }
+            if (onEnterFullscreen != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            isPlayingEmbedded = false
+                            onEnterFullscreen()
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(38.dp)
+                            .testTag("fullscreen_video_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Fullscreen,
+                            contentDescription = strings.fullscreenVideoLabel,
+                            tint = Color.White
                         )
                     }
                 }
@@ -568,6 +628,30 @@ fun YouTubeEmbeddedCardPlayer(
                 }
             }
 
+            if (videoId != null && onEnterFullscreen != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    IconButton(
+                        onClick = onEnterFullscreen,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(38.dp)
+                            .testTag("fullscreen_video_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Fullscreen,
+                            contentDescription = strings.fullscreenVideoLabel,
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+
             if (youtubeUrl.isNotBlank()) {
                 Surface(
                     modifier = Modifier
@@ -597,6 +681,488 @@ fun YouTubeEmbeddedCardPlayer(
                             text = "YouTube",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+private class FullscreenVideoJsBridge(
+    private val onStateChanged: (Int) -> Unit
+) {
+    @JavascriptInterface
+    fun onPlayerStateChanged(state: Int) {
+        onStateChanged(state)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun FullscreenVideoPlayerOverlay(
+    youtubeUrl: String,
+    title: String,
+    onExitFullscreen: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    val activity = remember(context) { context.findHostActivity() }
+    val videoId = remember(youtubeUrl) { extractYoutubeVideoId(youtubeUrl) }
+
+    var showControls by remember { mutableStateOf(true) }
+    var isLandscape by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var isMuted by remember { mutableStateOf(false) }
+    var isWebLoading by remember(youtubeUrl) { mutableStateOf(videoId != null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    BackHandler(onBack = onExitFullscreen)
+
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        controller?.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(isLandscape, activity) {
+        activity?.requestedOrientation = if (isLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .testTag("fullscreen_video_overlay")
+    ) {
+        if (videoId != null) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.loadWithOverviewMode = true
+                        settings.useWideViewPort = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        addJavascriptInterface(
+                            FullscreenVideoJsBridge { ytState ->
+                                post {
+                                    // YT.PlayerState: 1 = PLAYING, 2 = PAUSED, 0 = ENDED
+                                    if (ytState == 1) isPlaying = true
+                                    else if (ytState == 2 || ytState == 0) isPlaying = false
+                                }
+                            },
+                            "AndroidVideoBridge"
+                        )
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                callback?.onCustomViewHidden()
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                isWebLoading = false
+                            }
+
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?
+                            ): Boolean {
+                                isWebLoading = false
+                                return true
+                            }
+                        }
+                        val html = """
+                            <!DOCTYPE html>
+                            <html>
+                            <head>
+                              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+                              <style>
+                                html, body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+                                #player { position:fixed; top:0; left:0; width:100%; height:100%; border:0; }
+                              </style>
+                            </head>
+                            <body>
+                              <div id="player"></div>
+                              <script src="https://www.youtube.com/iframe_api"></script>
+                              <script>
+                                var player = null;
+                                var isMutedLocal = false;
+                                function onYouTubeIframeAPIReady() {
+                                  player = new YT.Player('player', {
+                                    videoId: '$videoId',
+                                    playerVars: {
+                                      autoplay: 1,
+                                      playsinline: 1,
+                                      controls: 1,
+                                      rel: 0,
+                                      fs: 0,
+                                      modestbranding: 1
+                                    },
+                                    events: {
+                                      onReady: function(e) { e.target.playVideo(); },
+                                      onStateChange: function(e) {
+                                        if (window.AndroidVideoBridge) {
+                                          window.AndroidVideoBridge.onPlayerStateChanged(e.data);
+                                        }
+                                      }
+                                    }
+                                  });
+                                }
+                                function udvabonPlay() { if (player && player.playVideo) player.playVideo(); }
+                                function udvabonPause() { if (player && player.pauseVideo) player.pauseVideo(); }
+                                function udvabonSeekBy(delta) {
+                                  if (player && player.getCurrentTime && player.seekTo) {
+                                    var target = Math.max(0, player.getCurrentTime() + delta);
+                                    player.seekTo(target, true);
+                                  }
+                                }
+                                function udvabonReplay() {
+                                  if (player && player.seekTo) {
+                                    player.seekTo(0, true);
+                                    player.playVideo();
+                                  }
+                                }
+                                function udvabonToggleMute() {
+                                  if (!player) return false;
+                                  if (player.isMuted && player.isMuted()) {
+                                    player.unMute();
+                                    isMutedLocal = false;
+                                  } else if (player.mute) {
+                                    player.mute();
+                                    isMutedLocal = true;
+                                  }
+                                  return isMutedLocal;
+                                }
+                              </script>
+                            </body>
+                            </html>
+                        """.trimIndent()
+                        loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+                        webViewRef = this
+                    }
+                },
+                onRelease = { webView ->
+                    webViewRef = null
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                if (youtubeUrl.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(youtubeUrl)))
+                            }
+                        }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.openInYoutube)
+                    }
+                }
+                OutlinedButton(onClick = onExitFullscreen) {
+                    Text(strings.exitFullscreenLabel, color = Color.White)
+                }
+            }
+        }
+
+        if (isWebLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ContentLoadingWaveform(barColor = Color.White)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = strings.loadingContent,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        // Top HUD bar (Back / Exit, Title, Rotate, Open in YouTube)
+        AnimatedVisibility(
+            visible = showControls,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                        )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onExitFullscreen,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("exit_fullscreen_video_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = strings.exitFullscreenLabel,
+                            tint = Color.White
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { isLandscape = !isLandscape },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("rotate_fullscreen_video_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ScreenRotation,
+                            contentDescription = strings.rotateScreenLabel,
+                            tint = if (isLandscape) DirectorGoldPrimary else Color.White
+                        )
+                    }
+                    if (youtubeUrl.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(youtubeUrl)))
+                                }
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = strings.openInYoutube,
+                                tint = Color.White
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { showControls = false },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Tune,
+                            contentDescription = strings.dismissAction,
+                            tint = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!showControls) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.62f)
+                ) {
+                    IconButton(
+                        onClick = { showControls = true },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Tune,
+                            contentDescription = strings.watchVideo,
+                            tint = Color.White
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.62f)
+                ) {
+                    IconButton(
+                        onClick = onExitFullscreen,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("exit_fullscreen_video_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FullscreenExit,
+                            contentDescription = strings.exitFullscreenLabel,
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Playback Controls Bar
+        AnimatedVisibility(
+            visible = showControls && videoId != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = Color.Black.copy(alpha = 0.72f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { webViewRef?.evaluateJavascript("udvabonSeekBy(-10);", null) },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Replay10,
+                            contentDescription = "-10s",
+                            tint = Color.White
+                        )
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (isPlaying) {
+                                    webViewRef?.evaluateJavascript("udvabonPause();", null)
+                                    isPlaying = false
+                                } else {
+                                    webViewRef?.evaluateJavascript("udvabonPlay();", null)
+                                    isPlaying = true
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("fullscreen_play_pause_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = strings.watchVideo,
+                                tint = Color.White
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { webViewRef?.evaluateJavascript("udvabonSeekBy(10);", null) },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Forward10,
+                            contentDescription = "+10s",
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            webViewRef?.evaluateJavascript("udvabonReplay();", null)
+                            isPlaying = true
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Replay,
+                            contentDescription = strings.replayLabel,
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            webViewRef?.evaluateJavascript("udvabonToggleMute();") { res ->
+                                isMuted = res == "true"
+                            }
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = if (isMuted) strings.unmuteLabel else strings.muteLabel,
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onExitFullscreen,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.FullscreenExit,
+                            contentDescription = strings.exitFullscreenLabel,
+                            tint = DirectorGoldPrimary
                         )
                     }
                 }

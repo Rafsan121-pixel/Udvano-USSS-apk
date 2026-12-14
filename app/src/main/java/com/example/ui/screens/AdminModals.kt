@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,15 +84,19 @@ import com.example.ui.components.UserRoleBadgesRow
 import com.example.ui.theme.DirectorGoldPrimary
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusSuccess
+import com.example.util.LocalSoundEffects
 
 @Composable
 fun OfficialInboxDialog(
     activeUser: UserAccount,
+    isDirector: Boolean,
+    isOfficial: Boolean,
     language: AppLanguage,
     pendingRegistrations: List<UserAccount>,
     applications: List<ApplicationLetter>,
     complaints: List<ComplaintSuggestion>,
     onDismiss: () -> Unit,
+    onInspectUser: (UserAccount) -> Unit = {},
     onRespondRegistration: (String, Boolean) -> Unit,
     onRespondApplication: (String, Boolean) -> Unit,
     onMarkComplaintReviewed: (String) -> Unit
@@ -148,7 +151,10 @@ fun OfficialInboxDialog(
                                 Text(strings.noResultsFound, style = MaterialTheme.typography.bodySmall)
                             } else {
                                 pendingRegistrations.forEach { req ->
-                                    GlassCard(cornerRadius = 16.dp) {
+                                    GlassCard(
+                                        cornerRadius = 16.dp,
+                                        onClick = { onInspectUser(req) }
+                                    ) {
                                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             val reqTopRole = listOfNotNull(
                                                 req.requestedBuiltInRoles().minByOrNull { it.hierarchyRank },
@@ -167,8 +173,13 @@ fun OfficialInboxDialog(
                                                 }
                                             }
                                             Text("${strings.mobileNumber}: ${req.mobile}", style = MaterialTheme.typography.bodySmall)
-                                            Text("${strings.selectWing}: ${strings.wingName(req.wing)}", style = MaterialTheme.typography.bodySmall)
-                                            if (activeUser.role.isDirector) {
+                                            if (req.bloodGroup.isNotBlank()) {
+                                                Text("${strings.bloodGroupLabel}: ${req.bloodGroup}", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            if (!req.requestedRole.isOfficial) {
+                                                Text("${strings.selectWing}: ${strings.wingName(req.wing)}", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            if (isDirector) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     Button(
                                                         onClick = { onRespondRegistration(req.id, true) },
@@ -213,9 +224,12 @@ fun OfficialInboxDialog(
                                                     Text(app.status, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                                                 }
                                             }
-                                            Text("${app.applicantName} • ${strings.wingName(app.applicantWing)}", style = MaterialTheme.typography.labelSmall)
+                                            val applicantMeta = if (!app.applicantRole.isOfficial) {
+                                                "${app.applicantName} • ${strings.wingName(app.applicantWing)}"
+                                            } else app.applicantName
+                                            Text(applicantMeta, style = MaterialTheme.typography.labelSmall)
                                             Text(app.body, style = MaterialTheme.typography.bodySmall)
-                                            if (app.status == "PENDING" && activeUser.role.isOfficial) {
+                                            if (app.status == "PENDING" && isOfficial) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     Button(onClick = { onRespondApplication(app.id, true) }, modifier = Modifier.weight(1f)) {
                                                         Text(strings.acceptYes)
@@ -287,17 +301,18 @@ fun DirectorAdminPanelDialog(
     onUpsertCustomOfficialPost: (existingId: String?, titleBn: String, titleEn: String, defaultWing: Wing) -> Unit,
     onDeleteCustomOfficialPost: (String) -> Unit,
     onDismiss: () -> Unit,
+    onInspectUser: (UserAccount) -> Unit = {},
     onUpdateUserPosts: (String, List<UserRole>, List<CustomOfficialPost>) -> Unit,
-    onHandoverDirector: (String, UserRole) -> Unit,
+    onUpdateUserMemberId: (String, String) -> Unit = { _, _ -> },
     onSuspendUser: (String, Int, String) -> Unit,
     onUnsuspendUser: (String) -> Unit,
     onDeleteUser: (String) -> Unit
 ) {
     val strings = LocalStrings.current
     var roleTargetUser by remember { mutableStateOf<UserAccount?>(null) }
+    var memberIdTargetUser by remember { mutableStateOf<UserAccount?>(null) }
     var suspendTargetUser by remember { mutableStateOf<UserAccount?>(null) }
     var deleteTargetUser by remember { mutableStateOf<UserAccount?>(null) }
-    var handoverTargetUser by remember { mutableStateOf<UserAccount?>(null) }
     var showAddOfficialPostDialog by remember { mutableStateOf(false) }
     var editingOfficialPost by remember { mutableStateOf<CustomOfficialPost?>(null) }
 
@@ -422,14 +437,40 @@ fun DirectorAdminPanelDialog(
                 }
 
                 users.forEach { member ->
-                    GlassCard(cornerRadius = 16.dp) {
+                    GlassCard(
+                        cornerRadius = 16.dp,
+                        onClick = { onInspectUser(member) }
+                    ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RoleRingAvatar(member.fullName, member.highestPriorityRole, member.photoUri, size = 42.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(member.fullName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            member.fullName,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (member.memberId.isNotBlank()) {
+                                            Text(
+                                                text = member.memberId,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = DirectorGoldPrimary
+                                            )
+                                        }
+                                    }
                                     UserRoleBadgesRow(user = member, language = language)
+                                    if (!member.role.isOfficial) {
+                                        Text(
+                                            text = strings.wingName(member.wing),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     if (member.status == AccountStatus.SUSPENDED) {
                                         Surface(shape = RoundedCornerShape(50), color = StatusDanger.copy(alpha = 0.16f)) {
                                             Text(
@@ -450,12 +491,13 @@ fun DirectorAdminPanelDialog(
                                 ) {
                                     Text(strings.changePost)
                                 }
+                                OutlinedButton(
+                                    onClick = { memberIdTargetUser = member },
+                                    modifier = Modifier.testTag("admin_edit_id_${member.id}")
+                                ) {
+                                    Text(strings.editMemberIdButton)
+                                }
                                 if (member.id != currentDirector.id) {
-                                    OutlinedButton(onClick = { handoverTargetUser = member }) {
-                                        Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(15.dp), tint = DirectorGoldPrimary)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.handoverDirector)
-                                    }
                                     if (member.status == AccountStatus.SUSPENDED) {
                                         Button(
                                             onClick = { onUnsuspendUser(member.id) },
@@ -714,35 +756,41 @@ fun DirectorAdminPanelDialog(
         )
     }
 
-    // Director Handover Dialog
-    handoverTargetUser?.let { target ->
-        var outgoingRole by remember { mutableStateOf(UserRole.ASSISTANT_DIRECTOR) }
+    memberIdTargetUser?.let { target ->
+        val soundEffects = LocalSoundEffects.current
+        var editedId by remember(target.id) { mutableStateOf(target.memberId) }
+        var showErrors by remember(target.id) { mutableStateOf(false) }
+        val idMissing = showErrors && editedId.isBlank()
         AlertDialog(
-            onDismissRequest = { handoverTargetUser = null },
-            title = { Text(strings.confirmHandoverTitle) },
+            onDismissRequest = { memberIdTargetUser = null },
+            title = { Text("${strings.editMemberIdButton}: ${target.fullName}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${target.fullName}\n${strings.confirmHandoverMessage}")
-                    HorizontalDivider()
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(UserRole.ASSISTANT_DIRECTOR, UserRole.BM_SECRETARY, UserRole.STUDENT).forEach { r ->
-                            FilterChip(
-                                selected = outgoingRole == r,
-                                onClick = { outgoingRole = r },
-                                label = { Text(strings.roleName(r)) }
-                            )
-                        }
-                    }
-                }
+                OutlinedTextField(
+                    value = editedId,
+                    onValueChange = { editedId = it },
+                    label = { Text(strings.memberIdLabel) },
+                    isError = idMissing,
+                    supportingText = if (idMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_member_id_input")
+                )
             },
             confirmButton = {
-                Button(onClick = {
-                    onHandoverDirector(target.id, outgoingRole)
-                    handoverTargetUser = null
-                }) { Text(strings.handoverDirector) }
+                Button(
+                    onClick = {
+                        if (editedId.isBlank()) {
+                            showErrors = true
+                            soundEffects.playError()
+                        } else {
+                            onUpdateUserMemberId(target.id, editedId)
+                            memberIdTargetUser = null
+                        }
+                    },
+                    modifier = Modifier.testTag("admin_save_member_id_button")
+                ) { Text(strings.saveButton) }
             },
             dismissButton = {
-                TextButton(onClick = { handoverTargetUser = null }) { Text(strings.cancelButton) }
+                TextButton(onClick = { memberIdTargetUser = null }) { Text(strings.cancelButton) }
             }
         )
     }
@@ -806,7 +854,7 @@ fun DirectorPopupOverlay(
                             tint = DirectorGoldPrimary
                         )
                         Text(
-                            text = "USSS",
+                            text = LocalStrings.current.appTitleShort,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = DirectorGoldPrimary
                         )
@@ -878,6 +926,7 @@ fun PopupManagerDialog(
     onDisablePopup: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val soundEffects = LocalSoundEffects.current
     val currentlyActive = activePopup?.isCurrentlyValid() == true
 
     var titleBn by remember { mutableStateOf(activePopup?.titleBn ?: "") }
@@ -887,6 +936,8 @@ fun PopupManagerDialog(
     var imageUrl by remember { mutableStateOf(activePopup?.imageUrl ?: "") }
     var isIndefinite by remember { mutableStateOf(activePopup?.isIndefinite ?: true) }
     var daysInput by remember { mutableStateOf("3") }
+    var showErrors by remember { mutableStateOf(false) }
+    val popupEmpty = showErrors && titleBn.isBlank() && msgBn.isBlank() && imageUrl.isBlank()
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -931,6 +982,8 @@ fun PopupManagerDialog(
                     value = titleBn,
                     onValueChange = { titleBn = it },
                     label = { Text(strings.popupTitleBnLabel) },
+                    isError = popupEmpty,
+                    supportingText = if (popupEmpty) { { Text(strings.requiredFieldErrorHint) } } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -945,6 +998,8 @@ fun PopupManagerDialog(
                     value = msgBn,
                     onValueChange = { msgBn = it },
                     label = { Text(strings.popupMessageBnLabel) },
+                    isError = popupEmpty,
+                    supportingText = if (popupEmpty) { { Text(strings.requiredFieldErrorHint) } } else null,
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1010,10 +1065,14 @@ fun PopupManagerDialog(
         },
         confirmButton = {
             Button(
-                enabled = titleBn.isNotBlank() || msgBn.isNotBlank() || imageUrl.isNotBlank(),
                 onClick = {
-                    val days = daysInput.toIntOrNull()?.coerceAtLeast(1) ?: 3
-                    onPublishPopup(titleBn, titleEn, msgBn, msgEn, imageUrl, isIndefinite, days)
+                    if (titleBn.isBlank() && msgBn.isBlank() && imageUrl.isBlank()) {
+                        showErrors = true
+                        soundEffects.playError()
+                    } else {
+                        val days = daysInput.toIntOrNull()?.coerceAtLeast(1) ?: 3
+                        onPublishPopup(titleBn, titleEn, msgBn, msgEn, imageUrl, isIndefinite, days)
+                    }
                 }
             ) {
                 Text(strings.popupPublishButton)
@@ -1035,9 +1094,12 @@ private fun AddOrEditOfficialPostDialog(
     onSave: (titleBn: String, titleEn: String, defaultWing: Wing) -> Unit
 ) {
     val strings = LocalStrings.current
+    val soundEffects = LocalSoundEffects.current
     var titleBn by remember { mutableStateOf(initialTitleBn) }
     var titleEn by remember { mutableStateOf(initialTitleEn) }
     var wing by remember { mutableStateOf(initialWing) }
+    var showErrors by remember { mutableStateOf(false) }
+    val bothMissing = showErrors && titleBn.isBlank() && titleEn.isBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1048,6 +1110,8 @@ private fun AddOrEditOfficialPostDialog(
                     value = titleBn,
                     onValueChange = { titleBn = it },
                     label = { Text(strings.postTitleBnLabel) },
+                    isError = bothMissing,
+                    supportingText = if (bothMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("official_post_title_bn_input")
                 )
@@ -1055,6 +1119,8 @@ private fun AddOrEditOfficialPostDialog(
                     value = titleEn,
                     onValueChange = { titleEn = it },
                     label = { Text(strings.postTitleEnLabel) },
+                    isError = bothMissing,
+                    supportingText = if (bothMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("official_post_title_en_input")
                 )
@@ -1076,8 +1142,14 @@ private fun AddOrEditOfficialPostDialog(
         },
         confirmButton = {
             Button(
-                enabled = titleBn.isNotBlank() || titleEn.isNotBlank(),
-                onClick = { onSave(titleBn, titleEn, wing) },
+                onClick = {
+                    if (titleBn.isBlank() && titleEn.isBlank()) {
+                        showErrors = true
+                        soundEffects.playError()
+                    } else {
+                        onSave(titleBn, titleEn, wing)
+                    }
+                },
                 modifier = Modifier.testTag("save_official_post_button")
             ) {
                 Text(strings.saveButton)
@@ -1169,4 +1241,88 @@ fun SecretariatManagerDialog(
         }
     )
 }
+
+@Composable
+fun ProgramPrepManagerDialog(
+    users: List<UserAccount>,
+    language: AppLanguage,
+    onInspectUser: (UserAccount) -> Unit = {},
+    onToggleProgramPrep: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val activeMembers = remember(users) {
+        users.filter { it.status == AccountStatus.ACTIVE }.sortedBy { it.highestPriorityRole.hierarchyRank }
+    }
+    val prepCount = activeMembers.count { it.isProgramPrepMember }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(strings.manageProgramPrepTitle)
+                Text(
+                    text = "${strings.programPrepChatTitle}: $prepCount",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(400.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = strings.programPrepChatSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                activeMembers.forEach { member ->
+                    GlassCard(
+                        cornerRadius = 14.dp,
+                        strong = member.isProgramPrepMember,
+                        borderColor = if (member.isProgramPrepMember) DirectorGoldPrimary.copy(alpha = 0.6f) else null,
+                        onClick = { onInspectUser(member) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RoleRingAvatar(
+                                name = member.fullName,
+                                role = member.highestPriorityRole,
+                                photoUri = member.photoUri,
+                                size = 38.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = member.fullName,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                UserRoleBadgesRow(user = member, language = language)
+                            }
+                            Switch(
+                                checked = member.isProgramPrepMember,
+                                onCheckedChange = { checked -> onToggleProgramPrep(member.id, checked) },
+                                modifier = Modifier.testTag("program_prep_toggle_${member.id}")
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("OK") }
+        }
+    )
+}
+
 

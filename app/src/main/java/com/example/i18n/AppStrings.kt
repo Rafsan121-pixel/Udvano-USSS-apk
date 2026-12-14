@@ -8,7 +8,33 @@ import com.example.data.model.SongSubCategory
 import com.example.data.model.UserRole
 import com.example.data.model.Wing
 
-data class AppStrings(
+data class AppStringsExtras(
+    val soundEffectsOnDesc: String,
+    val soundEffectsOffDesc: String,
+    val soundEffectsTurnedOnToast: String,
+    val soundEffectsTurnedOffToast: String,
+    val newMessageAlertTitle: String,
+    val openChatAction: String,
+    val dismissAction: String,
+    val fullscreenVideoLabel: String,
+    val exitFullscreenLabel: String,
+    val rotateScreenLabel: String,
+    val replayLabel: String,
+    val muteLabel: String,
+    val unmuteLabel: String,
+    val appMakerBadge: String,
+    val appMakerVerifiedAuthNote: String,
+    val appMakerStudioTitle: String,
+    val appMakerStudioSubtitle: String,
+    val makerTabCustomize: String,
+    val makerTabDiagnostics: String,
+    val makerTabConfig: String,
+    val makerResetDefaults: String,
+    val makerResetConfirm: String,
+    val makerDirectorLockNote: String
+)
+
+class AppStrings(
     val appTitleShort: String,
     val orgFullName: String,
     val orgLocation: String,
@@ -58,13 +84,14 @@ data class AppStrings(
     val dateOfBirthLabel: String,
     val educationalInstitutionLabel: String,
     val gmail: String,
+    val bloodGroupLabel: String,
     val facebookAccountOptional: String,
     val selectPhoto: String,
     val changePhoto: String,
     val selectWing: String,
     val selectPost: String,
     val multiPostSelectionHint: String,
-    val firstDirectorUnlockedNote: String,
+    val fixedDirectorUnlockedNote: String,
     val initialSetupDirectNote: String,
     val directorLockedNote: String,
     val officialApprovalNote: String,
@@ -81,25 +108,47 @@ data class AppStrings(
 
     // Home & Media
     val searchHint: String,
+    val searchLyricsHint: String,
     val lyricsButton: String,
+    val dramaThemeButton: String,
+    val dramasLibraryTitle: String,
+    val dramasLibrarySubtitle: String,
+    val searchDramasHint: String,
+    val addDramaThemeButton: String,
+    val editDramaThemeButton: String,
+    val dramaTopicLabel: String,
+    val dramaCharactersLabel: String,
+    val dramaThemeBodyLabel: String,
     val lyricsLibraryTitle: String,
     val lyricsLibrarySubtitle: String,
     val offlineLyricsTab: String,
     val allLyricsTab: String,
     val addContent: String,
     val addLyric: String,
+    val editLyricButton: String,
+    val editMediaButton: String,
+    val deleteMediaButton: String,
     val downloadOffline: String,
     val savedOffline: String,
     val removeOffline: String,
     val watchVideo: String,
     val openInYoutube: String,
     val lyricistLabel: String,
+    val composerLabel: String,
     val singerLabel: String,
+    val performanceModeLabel: String,
+    val soloArtistLabel: String,
+    val groupPerformanceLabel: String,
     val noResultsFound: String,
     val changeLogo: String,
     val pasteLogoUrlOrPick: String,
     val changeCoverPhoto: String,
     val pasteCoverUrlOrPick: String,
+    val editLocationTitle: String,
+    val deleteLocationButton: String,
+    val editTopicsButton: String,
+    val topicsManagerTitle: String,
+    val addCustomTopicButton: String,
     val addMediaTitle: String,
     val titleBnLabel: String,
     val titleEnLabel: String,
@@ -135,6 +184,9 @@ data class AppStrings(
     val manageSecretariatTitle: String,
     val manageSecretariatSubtitle: String,
     val secretariatBadge: String,
+    val programPrepChatTitle: String,
+    val programPrepChatSubtitle: String,
+    val manageProgramPrepTitle: String,
     val chatAccessHintShishu: String,
     val chatAccessHintKishor: String,
     val chatAccessHintOfficial: String,
@@ -158,6 +210,12 @@ data class AppStrings(
     val aboutWingsBody: String,
     val leadershipTitle: String,
     val leadershipSubtitle: String,
+    val secretariatHighlightTitle: String,
+    val wingSliderHint: String,
+    val sabekSectionTitle: String,
+    val sabekSectionSubtitle: String,
+    val addSabekButton: String,
+    val tenureLabel: String,
     val connectOnlineTitle: String,
     val udvabonTvYoutube: String,
     val udvabonFacebook: String,
@@ -167,10 +225,16 @@ data class AppStrings(
     val linkUrlLabel: String,
     val developedByCredit: String,
 
-    // You / Self ID
+    // You / Self ID & Profile Dialog
     val selfIdTitle: String,
     val personalDetailsTitle: String,
     val memberIdLabel: String,
+    val editProfileButton: String,
+    val editMemberIdButton: String,
+    val callActionLabel: String,
+    val messageActionLabel: String,
+    val facebookActionLabel: String,
+    val gmailActionLabel: String,
     val themeSelectorTitle: String,
     val applicationLetterTitle: String,
     val applicationLetterSubtitle: String,
@@ -219,7 +283,6 @@ data class AppStrings(
     val markReviewed: String,
     val memberManagementTab: String,
     val changePost: String,
-    val handoverDirector: String,
     val suspendAccount: String,
     val deleteAccount: String,
     val suspend3Days: String,
@@ -230,8 +293,6 @@ data class AppStrings(
     val suspensionReasonHint: String,
     val confirmDeleteTitle: String,
     val confirmDeleteMessage: String,
-    val confirmHandoverTitle: String,
-    val confirmHandoverMessage: String,
     val appsScriptUrlLabel: String,
     val testSyncNow: String,
     val viewAppsScriptCode: String,
@@ -243,8 +304,37 @@ data class AppStrings(
     val addOfficialPostButton: String,
     val editOfficialPostTitle: String,
     val postTitleBnLabel: String,
-    val postTitleEnLabel: String
+    val postTitleEnLabel: String,
+    val soundEffectsSetting: String,
+    val requiredFieldErrorHint: String
 ) {
+    private val extras: AppStringsExtras
+        get() = if (this === StringsBn) ExtrasBn else ExtrasEn
+
+    val soundEffectsOnDesc: String get() = extras.soundEffectsOnDesc
+    val soundEffectsOffDesc: String get() = extras.soundEffectsOffDesc
+    val soundEffectsTurnedOnToast: String get() = extras.soundEffectsTurnedOnToast
+    val soundEffectsTurnedOffToast: String get() = extras.soundEffectsTurnedOffToast
+    val newMessageAlertTitle: String get() = extras.newMessageAlertTitle
+    val openChatAction: String get() = extras.openChatAction
+    val dismissAction: String get() = extras.dismissAction
+    val fullscreenVideoLabel: String get() = extras.fullscreenVideoLabel
+    val exitFullscreenLabel: String get() = extras.exitFullscreenLabel
+    val rotateScreenLabel: String get() = extras.rotateScreenLabel
+    val replayLabel: String get() = extras.replayLabel
+    val muteLabel: String get() = extras.muteLabel
+    val unmuteLabel: String get() = extras.unmuteLabel
+    val appMakerBadge: String get() = extras.appMakerBadge
+    val appMakerVerifiedAuthNote: String get() = extras.appMakerVerifiedAuthNote
+    val appMakerStudioTitle: String get() = extras.appMakerStudioTitle
+    val appMakerStudioSubtitle: String get() = extras.appMakerStudioSubtitle
+    val makerTabCustomize: String get() = extras.makerTabCustomize
+    val makerTabDiagnostics: String get() = extras.makerTabDiagnostics
+    val makerTabConfig: String get() = extras.makerTabConfig
+    val makerResetDefaults: String get() = extras.makerResetDefaults
+    val makerResetConfirm: String get() = extras.makerResetConfirm
+    val makerDirectorLockNote: String get() = extras.makerDirectorLockNote
+
     fun roleName(role: UserRole): String = when (this) {
         StringsBn -> when (role) {
             UserRole.DIRECTOR -> "পরিচালক"
@@ -286,6 +376,7 @@ data class AppStrings(
         com.example.data.model.ChatChannel.SHISHU -> wingName(Wing.SHISHU)
         com.example.data.model.ChatChannel.KISHOR -> wingName(Wing.KISHOR)
         com.example.data.model.ChatChannel.SECRETARIAT -> secretariatChannelName
+        com.example.data.model.ChatChannel.PROGRAM_PREP -> programPrepChatTitle
     }
 
     fun userAllPostNames(user: com.example.data.model.UserAccount, language: AppLanguage): List<String> {
@@ -321,6 +412,11 @@ data class AppStrings(
         }
     }
 
+    fun displayCategoryName(category: ContentCategory, overrides: Map<String, String>): String {
+        val key = if (this == StringsBn) "cat_${category.name}_bn" else "cat_${category.name}_en"
+        return overrides[key]?.takeIf { it.isNotBlank() } ?: categoryName(category)
+    }
+
     fun subCategoryName(sub: SongSubCategory): String = when (this) {
         StringsBn -> when (sub) {
             SongSubCategory.ALL -> "সব গান"
@@ -340,6 +436,11 @@ data class AppStrings(
             SongSubCategory.JIBONMUKHI -> "Life-oriented"
             SongSubCategory.PATRIOTIC -> "Patriotic"
         }
+    }
+
+    fun displaySubCategoryName(sub: SongSubCategory, overrides: Map<String, String>): String {
+        val key = if (this == StringsBn) "sub_${sub.name}_bn" else "sub_${sub.name}_en"
+        return overrides[key]?.takeIf { it.isNotBlank() } ?: subCategoryName(sub)
     }
 
     fun themeName(option: AppThemeOption): String = when (this) {
@@ -363,8 +464,8 @@ data class AppStrings(
 }
 
 val StringsBn = AppStrings(
-    appTitleShort = "USSS",
-    orgFullName = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)",
+    appTitleShort = "Udvabon",
+    orgFullName = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ",
     orgLocation = "জয়পুরহাট, বাংলাদেশ",
     splashTagline = "সত্য, সুন্দর ও সুস্থ সংস্কৃতির আলোকবর্তিকা",
     tapToContinue = "এগিয়ে যেতে ট্যাপ করুন",
@@ -382,12 +483,12 @@ val StringsBn = AppStrings(
     noInternetSubtitle = "ভিডিও ও লাইভ সিঙ্ক চালু করতে ইন্টারনেট সংযোগ দিন। সংরক্ষিত অফলাইন লিরিক্স এখনই পড়তে পারবেন।",
     retryConnection = "পুনরায় চেষ্টা করুন",
     viewOfflineLyrics = "অফলাইন লিরিক্স দেখুন",
-    loadingContent = "USSS কনটেন্ট লোড হচ্ছে...",
+    loadingContent = "Udvabon কনটেন্ট লোড হচ্ছে...",
 
-    authWelcomeTitle = "USSS পরিবারে স্বাগতম",
+    authWelcomeTitle = "Udvabon পরিবারে স্বাগতম",
     authWelcomeSubtitle = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ, জয়পুরহাট",
     googleSignInTitle = "Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন",
-    googleSignInSubtitle = "আপনার USSS সদস্য প্রোফাইল ও লাইভ ডেটা সিঙ্ক করতে Google অ্যাকাউন্ট ব্যবহার করুন।",
+    googleSignInSubtitle = "আপনার Udvabon সদস্য প্রোফাইল ও লাইভ ডেটা সিঙ্ক করতে Google অ্যাকাউন্ট ব্যবহার করুন।",
     googleSignInButton = "Google দিয়ে এগিয়ে যান",
     googleSigningInLabel = "Google অ্যাকাউন্ট যাচাই হচ্ছে...",
     googleSignInErrorFallback = "Google সাইন-ইন সম্পন্ন করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।",
@@ -409,15 +510,16 @@ val StringsBn = AppStrings(
     dateOfBirthLabel = "জন্ম তারিখ (দিন-মাস-বছর)",
     educationalInstitutionLabel = "শিক্ষা প্রতিষ্ঠান",
     gmail = "ইমেইল",
+    bloodGroupLabel = "রক্তের গ্রুপ (Blood Group)",
     facebookAccountOptional = "ফেসবুক অ্যাকাউন্ট (ঐচ্ছিক)",
     selectPhoto = "প্রোফাইল ছবি বাছুন",
     changePhoto = "ছবি পরিবর্তন করুন",
     selectWing = "বিভাগ নির্বাচন করুন",
     selectPost = "পদবি নির্বাচন করুন",
     multiPostSelectionHint = "একজন দায়িত্বশীল সদস্য একসাথে একাধিক পদ নির্বাচন করতে পারবেন",
-    firstDirectorUnlockedNote = "সিস্টেমে এখনো কোনো পরিচালক নেই — প্রথম পরিচালক অ্যাকাউন্ট সরাসরি খোলা যাবে।",
-    initialSetupDirectNote = "প্রাথমিক সেটআপ মোড: প্রথম পরিচালক ও প্রাথমিক দায়িত্বশীল পদগুলো কোনো পূর্বানুমোদন ছাড়াই সরাসরি চালু হবে।",
-    directorLockedNote = "পরিচালক পদটি ইতিমধ্যে নির্ধারিত — নতুন কেউ এই পদে রেজিস্ট্রেশন করতে পারবেন না।",
+    fixedDirectorUnlockedNote = "স্থায়ী পরিচালক অ্যাকাউন্ট (rakibccount@gmail.com) যাচাইকৃত — পরিচালক পদ নির্ধারিত হয়েছে।",
+    initialSetupDirectNote = "প্রাথমিক সেটআপ মোড: প্রাথমিক দায়িত্বশীল পদগুলো কোনো পূর্বানুমোদন ছাড়াই সরাসরি চালু হবে।",
+    directorLockedNote = "পরিচালক পদটি স্থায়ীভাবে নির্ধারিত — শুধুমাত্র নির্ধারিত পরিচালক অ্যাকাউন্ট এই পদে থাকতে পারবেন।",
     officialApprovalNote = "প্রাথমিক সেটআপ সম্পন্ন হয়েছে — এখন যেকোনো দায়িত্বশীল পদে রেজিস্ট্রেশন করলে পরিচালকের অনুমোদনের ('হ্যাঁ') পর অ্যাকাউন্ট সক্রিয় হবে।",
     createAccountButton = "জমা দিন (Submit)",
     initialSetupSwitchLabel = "প্রাথমিক সেটআপ সম্পন্ন (দায়িত্বশীল রেজিস্ট্রেশনে অনুমোদন আবশ্যক)",
@@ -431,25 +533,47 @@ val StringsBn = AppStrings(
     logout = "লগআউট",
 
     searchHint = "শিরোনাম বা লিরিক্স দিয়ে খুঁজুন...",
+    searchLyricsHint = "গানের শিরোনাম, গীতিকার, সুরকার বা লিরিক্স দিয়ে খুঁজুন...",
     lyricsButton = "লিরিক্স",
+    dramaThemeButton = "নাটকের থিম",
+    dramasLibraryTitle = "নাটকের থিম ও চরিত্র সম্ভার",
+    dramasLibrarySubtitle = "অনুষ্ঠানের নাটকের থিম, বিষয় ও চরিত্র তালিকা — পড়তে ট্যাপ করুন",
+    searchDramasHint = "নাটকের নাম, বিষয় বা চরিত্র খুঁজুন...",
+    addDramaThemeButton = "+ নাটকের থিম যোগ করুন",
+    editDramaThemeButton = "এডিট",
+    dramaTopicLabel = "নাটকের বিষয়/টপিক",
+    dramaCharactersLabel = "চরিত্রসমূহ",
+    dramaThemeBodyLabel = "নাটকের পূর্ণাঙ্গ থিম / কাহিনী",
     lyricsLibraryTitle = "গানের লিরিক্স সম্ভার",
     lyricsLibrarySubtitle = "শুধুমাত্র গানের শিরোনাম তালিকা — পড়তে যেকোনো গানে ট্যাপ করুন",
     offlineLyricsTab = "অফলাইন সংরক্ষিত",
     allLyricsTab = "সকল লিরিক্স",
     addContent = "নতুন কনটেন্ট",
     addLyric = "লিরিক্স যোগ করুন",
+    editLyricButton = "লিরিক্স এডিট",
+    editMediaButton = "ভিডিও এডিট",
+    deleteMediaButton = "মুছুন",
     downloadOffline = "অফলাইনের জন্য ডাউনলোড",
     savedOffline = "অফলাইনে সংরক্ষিত ✓",
     removeOffline = "অফলাইন থেকে সরান",
     watchVideo = "ভিডিও চালান",
     openInYoutube = "ইউটিউবে দেখুন",
     lyricistLabel = "গীতিকার",
+    composerLabel = "সুরকার",
     singerLabel = "শিল্পী",
+    performanceModeLabel = "পরিবেশনার ধরন",
+    soloArtistLabel = "শিল্পী (একক)",
+    groupPerformanceLabel = "পরিবেশনা (দলগত)",
     noResultsFound = "কোনো ফলাফল পাওয়া যায়নি",
     changeLogo = "লোগো পরিবর্তন",
     pasteLogoUrlOrPick = "লোগোর ছবি বাছুন অথবা ইউআরএল দিন",
     changeCoverPhoto = "কভার ছবি পরিবর্তন",
     pasteCoverUrlOrPick = "হোম কভার ব্যানার ছবি বাছুন অথবা ইউআরএল দিন",
+    editLocationTitle = "হোম ঠিকানা এডিট / মুছুন",
+    deleteLocationButton = "ঠিকানা মুছুন",
+    editTopicsButton = "টপিক এডিট",
+    topicsManagerTitle = "টপিক ও বিভাগ ব্যবস্থাপনা",
+    addCustomTopicButton = "+ নতুন টপিক যোগ করুন",
     addMediaTitle = "নতুন গান / নাটিকা / আবৃত্তি যোগ করুন",
     titleBnLabel = "শিরোনাম (বাংলা)",
     titleEnLabel = "শিরোনাম (ইংরেজি)",
@@ -473,7 +597,7 @@ val StringsBn = AppStrings(
     autoNoticeTag = "স্বয়ংক্রিয় বিজ্ঞপ্তি",
     markAllRead = "সব পঠিত চিহ্নিত করুন",
 
-    chatBoxTitle = "USSS চ্যাট বক্স",
+    chatBoxTitle = "Udvabon চ্যাট বক্স",
     chatRoomTab = "চ্যাট",
     memberListTab = "সদস্য তালিকা",
     callMemberLabel = "কল করুন",
@@ -483,6 +607,9 @@ val StringsBn = AppStrings(
     manageSecretariatTitle = "সেক্রেটারিয়েট সদস্য ব্যবস্থাপনা",
     manageSecretariatSubtitle = "পরিচালক ও সহকারী পরিচালক নির্দিষ্ট সদস্যদের সেক্রেটারিয়েটে যুক্ত বা বাদ দিতে পারবেন",
     secretariatBadge = "সেক্রেটারিয়েট",
+    programPrepChatTitle = "অনুষ্ঠান প্রস্তুতি",
+    programPrepChatSubtitle = "নির্বাচিত সদস্যদের জন্য অনুষ্ঠান প্রস্তুতি চ্যাট",
+    manageProgramPrepTitle = "অনুষ্ঠান প্রস্তুতি সদস্য ব্যবস্থাপনা",
     chatAccessHintShishu = "আপনি শুধুমাত্র শিশু বিভাগ চ্যাট গ্রুপে যুক্ত আছেন",
     chatAccessHintKishor = "আপনি শুধুমাত্র কিশোর বিভাগ চ্যাট গ্রুপে যুক্ত আছেন",
     chatAccessHintOfficial = "দায়িত্বশীল হিসেবে আপনি শিশু ও কিশোর বিভাগে বার্তা পাঠাতে পারবেন",
@@ -490,7 +617,7 @@ val StringsBn = AppStrings(
     sendButton = "পাঠান",
     attachImage = "ছবি সংযুক্ত করুন",
 
-    aboutTitle = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)",
+    aboutTitle = "উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ",
     editAboutBanner = "ছবি পরিবর্তন",
     pasteAboutBannerUrlOrPick = "উদ্ভাবন পরিচিতি পেজের উপরের ছবি বাছুন বা ইউআরএল দিন",
     editAboutContent = "তথ্য এডিট",
@@ -498,13 +625,19 @@ val StringsBn = AppStrings(
     generalDescriptionBnLabel = "সংক্ষিপ্ত পরিচিতি (বাংলা)",
     generalDescriptionEnLabel = "সংক্ষিপ্ত পরিচিতি (English)",
     aboutHistoryTitle = "প্রতিষ্ঠাকাল ও ঐতিহ্য",
-    aboutHistoryBody = "জয়পুরহাটের মাটিতে সুস্থ সাহিত্য, ইসলামি সংগীত, হামদ-নাত, আবৃত্তি ও নাট্যচর্চার বিকাশে প্রতিষ্ঠিত 'উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)'। তরুণ ও শিশু-কিশোরদের নৈতিকতা, সৃজনশীলতা এবং দেশপ্রেমে উজ্জীবিত করাই আমাদের মূল প্রচেষ্টা।",
+    aboutHistoryBody = "জয়পুরহাটের মাটিতে সুস্থ সাহিত্য, ইসলামি সংগীত, হামদ-নাত, আবৃত্তি ও নাট্যচর্চার বিকাশে প্রতিষ্ঠিত 'উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ'। তরুণ ও শিশু-কিশোরদের নৈতিকতা, সৃজনশীলতা এবং দেশপ্রেমে উজ্জীবিত করাই আমাদের মূল প্রচেষ্টা।",
     aboutMissionTitle = "আমাদের লক্ষ্য",
     aboutMissionBody = "• নিয়মিত হামদ, নাত, রমজান ও ঈদ সংগীত প্রযোজনা\n• মঞ্চ নাটিকা, আবৃত্তি ও সাংগঠনিক প্রশিক্ষণ কর্মশালা\n• শিশু ও কিশোর বিভাগের প্রতিভা অন্বেষণ ও বার্ষিক অনুষ্ঠান",
     aboutWingsTitle = "উদ্দেশ্য ও বিভাগসমূহ",
     aboutWingsBody = "১. শিশু বিভাগ — কোমলমতি শিশুদের কণ্ঠচর্চা, ছড়া-আবৃত্তি ও নৈতিক শিক্ষা।\n২. কিশোর বিভাগ — সংগীত, নাটিকা, সাহিত্য আসর ও উদ্ভাবন টিভির প্রযোজনা।",
     leadershipTitle = "বর্তমান দায়িত্বশীল পরিষদ",
-    leadershipSubtitle = "পদবি পরিবর্তন বা দায়িত্ব হস্তান্তরের সাথে সাথে এই তালিকা স্বয়ংক্রিয়ভাবে হালনাগাদ হয়",
+    leadershipSubtitle = "পদবি পরিবর্তন বা অনুমোদনের সাথে সাথে এই তালিকা স্বয়ংক্রিয়ভাবে হালনাগাদ হয়",
+    secretariatHighlightTitle = "সেক্রেটারিয়েট পরিষদ",
+    wingSliderHint = "শিশু ও কিশোর বিভাগ দেখতে ডানে-বামে সোয়াইপ বা ট্যাপ করুন",
+    sabekSectionTitle = "সাবেক দায়িত্বশীলবৃন্দ (Sabek)",
+    sabekSectionSubtitle = "সংগঠনের প্রাক্তন দায়িত্বশীল ও প্রবীণ সদস্যবৃন্দ",
+    addSabekButton = "+ সাবেক যোগ করুন",
+    tenureLabel = "কার্যকাল (যেমন: ২০১৮–২০২২)",
     connectOnlineTitle = "অফিসিয়াল চ্যানেল ও QR কোড",
     udvabonTvYoutube = "উদ্ভাবন টিভি (YouTube)",
     udvabonFacebook = "অফিসিয়াল ফেসবুক পেজ",
@@ -517,13 +650,19 @@ val StringsBn = AppStrings(
     selfIdTitle = "আমার প্রোফাইল (সেলফ আইডি)",
     personalDetailsTitle = "নিবন্ধিত পূর্ণাঙ্গ তথ্য",
     memberIdLabel = "সদস্য আইডি",
+    editProfileButton = "প্রোফাইল / আইডি এডিট",
+    editMemberIdButton = "আইডি এডিট",
+    callActionLabel = "কল",
+    messageActionLabel = "মেসেজ",
+    facebookActionLabel = "ফেসবুক",
+    gmailActionLabel = "জিমেইল",
     themeSelectorTitle = "অ্যাপের রঙ ও থিম বাছুন",
     applicationLetterTitle = "আবেদনের দরখাস্ত পত্র",
     applicationLetterSubtitle = "বিষয় ও মূল বক্তব্য লিখলেই প্রস্তুত ফরম্যাটে দরখাস্ত পরিচালকের কাছে যাবে",
     complaintSuggestionTitle = "অভিযোগ ও পরামর্শ",
     complaintSuggestionSubtitle = "সরাসরি পরিচালকের নিকট আপনার অভিযোগ বা পরামর্শ জানান",
     directorControlsTitle = "পরিচালক প্রশাসন প্যানেল",
-    directorControlsSubtitle = "সদস্য ব্যবস্থাপনা, পদ পরিবর্তন, স্থগিত ও দায়িত্ব হস্তান্তর",
+    directorControlsSubtitle = "সদস্য ব্যবস্থাপনা, পদ পরিবর্তন, পদ যোগ ও স্থগিত নিয়ন্ত্রণ",
     popupManagerTitle = "পপআপ ঘোষণা / ইভেন্ট ম্যানেজার",
     popupManagerSubtitle = "সব ব্যবহারকারীর স্ক্রিনে প্রদর্শনের জন্য পপআপ ব্যানার তৈরি বা বন্ধ করুন",
     googleDriveSyncTitle = "গুগল ড্রাইভ / শিট ব্যাকএন্ড",
@@ -562,7 +701,6 @@ val StringsBn = AppStrings(
     markReviewed = "পর্যালোচিত",
     memberManagementTab = "সদস্য তালিকা",
     changePost = "পদ পরিবর্তন",
-    handoverDirector = "পরিচালক হস্তান্তর",
     suspendAccount = "স্থগিত করুন",
     deleteAccount = "মুছে ফেলুন",
     suspend3Days = "৩ দিন",
@@ -573,8 +711,6 @@ val StringsBn = AppStrings(
     suspensionReasonHint = "কারণ লিখুন (ঐচ্ছিক)",
     confirmDeleteTitle = "অ্যাকাউন্ট স্থায়ীভাবে মুছবেন?",
     confirmDeleteMessage = "এই সদস্যের অ্যাকাউন্টটি সম্পূর্ণভাবে মুছে ফেলা হবে।",
-    confirmHandoverTitle = "পরিচালক দায়িত্ব হস্তান্তর",
-    confirmHandoverMessage = "আপনি কি নিশ্চিতভাবে পরিচালক পদের দায়িত্ব নির্বাচিত সদস্যের নিকট হস্তান্তর করতে চান? এতে স্বয়ংক্রিয়ভাবে একটি নোটিশ প্রকাশিত হবে।",
     appsScriptUrlLabel = "Google Apps Script Web App URL",
     testSyncNow = "এখনই সিঙ্ক করুন",
     viewAppsScriptCode = "Apps Script (Code.gs) ও শিট গাইড দেখুন",
@@ -586,12 +722,40 @@ val StringsBn = AppStrings(
     addOfficialPostButton = "+ নতুন দায়িত্বশীল পদ যোগ করুন",
     editOfficialPostTitle = "দায়িত্বশীল পদ এডিট করুন",
     postTitleBnLabel = "পদের নাম (বাংলা)",
-    postTitleEnLabel = "পদের নাম (English)"
+    postTitleEnLabel = "পদের নাম (English)",
+    soundEffectsSetting = "সাউন্ড ইফেক্টস (সতর্কতা ও সাফল্যের শব্দ)",
+    requiredFieldErrorHint = "আবশ্যিক ঘর পূরণ করুন"
+)
+
+private val ExtrasBn = AppStringsExtras(
+    soundEffectsOnDesc = "চালু — ফর্ম, নোটিশ ও চ্যাটের শব্দ সক্রিয়",
+    soundEffectsOffDesc = "বন্ধ — সব সাউন্ড ইফেক্টস নীরব আছে",
+    soundEffectsTurnedOnToast = "সাউন্ড ইফেক্টস চালু করা হয়েছে ✓",
+    soundEffectsTurnedOffToast = "সাউন্ড ইফেক্টস বন্ধ করা হয়েছে",
+    newMessageAlertTitle = "নতুন বার্তা",
+    openChatAction = "চ্যাট দেখুন",
+    dismissAction = "বন্ধ",
+    fullscreenVideoLabel = "ফুলস্ক্রিন",
+    exitFullscreenLabel = "ফুলস্ক্রিন থেকে বের হন",
+    rotateScreenLabel = "স্ক্রিন ঘোরান",
+    replayLabel = "পুনরায়",
+    muteLabel = "মিউট",
+    unmuteLabel = "আনমিউট",
+    appMakerBadge = "App Maker",
+    appMakerVerifiedAuthNote = "অ্যাপ নির্মাতা অ্যাকাউন্ট (dangerrk121@gmail.com) যাচাইকৃত — নিরাপদ UI কাস্টমাইজেশন অ্যাক্সেস যুক্ত থাকবে।",
+    appMakerStudioTitle = "App Maker কাস্টমাইজেশন স্টুডিও",
+    appMakerStudioSubtitle = "UI লেআউট, ডায়াগনস্টিকস ও কনফিগারেশন পরিদর্শন (শুধু আপনার স্কোপে)",
+    makerTabCustomize = "কাস্টমাইজ",
+    makerTabDiagnostics = "ডায়াগনস্টিকস",
+    makerTabConfig = "কনফিগ",
+    makerResetDefaults = "ডিফল্ট UI রিসেট",
+    makerResetConfirm = "UI সেটিংস ডিফল্টে রিসেট হয়েছে ✓",
+    makerDirectorLockNote = "স্থায়ী পরিচালক ক্ষমতা শুধুমাত্র rakibccount@gmail.com-এর জন্য সংরক্ষিত; কোনো সাংগঠনিক ডেটা প্রভাবিত হবে না।"
 )
 
 val StringsEn = AppStrings(
-    appTitleShort = "USSS",
-    orgFullName = "Udvabon Sahitya Sangskritik Sangsad (USSS)",
+    appTitleShort = "Udvabon",
+    orgFullName = "Udvabon Sahitto Sangscritik Songsod",
     orgLocation = "Joypurhat, Bangladesh",
     splashTagline = "Beacon of Truth, Beauty & Wholesome Culture",
     tapToContinue = "Tap anywhere to continue",
@@ -609,12 +773,12 @@ val StringsEn = AppStrings(
     noInternetSubtitle = "Connect to the internet for live video playback and sync. Your downloaded offline lyrics remain available.",
     retryConnection = "Retry",
     viewOfflineLyrics = "Open Offline Lyrics",
-    loadingContent = "Loading USSS content...",
+    loadingContent = "Loading Udvabon content...",
 
-    authWelcomeTitle = "Welcome to USSS",
-    authWelcomeSubtitle = "Udvabon Sahitya Sangskritik Sangsad, Joypurhat",
+    authWelcomeTitle = "Welcome to Udvabon",
+    authWelcomeSubtitle = "Udvabon Sahitto Sangscritik Songsod, Joypurhat",
     googleSignInTitle = "Sign in with Google",
-    googleSignInSubtitle = "Use your Google account to sync your USSS member profile, notices, and live cloud updates.",
+    googleSignInSubtitle = "Use your Google account to sync your Udvabon member profile, notices, and live cloud updates.",
     googleSignInButton = "Continue with Google",
     googleSigningInLabel = "Signing in with Google...",
     googleSignInErrorFallback = "Could not complete Google Sign-In. Please try again.",
@@ -636,15 +800,16 @@ val StringsEn = AppStrings(
     dateOfBirthLabel = "Date of Birth (DD-MM-YYYY)",
     educationalInstitutionLabel = "Educational Institution",
     gmail = "Email",
+    bloodGroupLabel = "Blood Group",
     facebookAccountOptional = "Facebook Account (Optional)",
     selectPhoto = "Pick Profile Photo",
     changePhoto = "Change Photo",
     selectWing = "Select Wing",
     selectPost = "Select Official Post(s) / Role",
     multiPostSelectionHint = "Official members can hold and select multiple posts simultaneously",
-    firstDirectorUnlockedNote = "No Director exists yet — first Director account can be created right now.",
-    initialSetupDirectNote = "Initial Setup Mode: The first Director and initial Designated Officials activate directly without prior approval.",
-    directorLockedNote = "Director seat is already filled — self-registration as Director is locked.",
+    fixedDirectorUnlockedNote = "Verified permanent Director account (rakibccount@gmail.com) — Director role assigned.",
+    initialSetupDirectNote = "Initial Setup Mode: Initial Designated Officials activate directly without prior approval.",
+    directorLockedNote = "Director role is permanently assigned — only the fixed Director account can hold this role.",
     officialApprovalNote = "Initial setup is complete — registering for an official post requires Director approval ('Yes') before activation.",
     createAccountButton = "Submit",
     initialSetupSwitchLabel = "Initial Setup Complete (Require Director Approval)",
@@ -652,31 +817,53 @@ val StringsEn = AppStrings(
     pendingApprovalTitle = "Awaiting Director Approval",
     pendingApprovalBody = "Your official post registration request has been sent to the Director's inbox. Your account will activate once the Director approves ('Yes').",
     rejectedTitle = "Registration Request Declined",
-    rejectedBody = "Your official post registration request was declined by the Director. Please contact USSS leadership or sign in with a different Google account.",
+    rejectedBody = "Your official post registration request was declined by the Director. Please contact Udvabon leadership or sign in with a different Google account.",
     suspendedTitle = "Account Temporarily Suspended",
     suspendedUntilLabel = "Suspended until:",
     logout = "Logout",
 
     searchHint = "Search by title or lyrics...",
+    searchLyricsHint = "Search lyrics by title, lyricist, composer...",
     lyricsButton = "Lyrics",
+    dramaThemeButton = "Drama Theme",
+    dramasLibraryTitle = "Drama Themes & Casts",
+    dramasLibrarySubtitle = "Drama concepts, topics & cast lists — tap any item to view",
+    searchDramasHint = "Search dramas by title, topic, or characters...",
+    addDramaThemeButton = "+ Add Drama Theme",
+    editDramaThemeButton = "Edit",
+    dramaTopicLabel = "Drama Topic",
+    dramaCharactersLabel = "Characters",
+    dramaThemeBodyLabel = "Drama Theme / Script Outline",
     lyricsLibraryTitle = "Song Lyrics Library",
     lyricsLibrarySubtitle = "Song title directory only — tap any title to read full lyrics",
     offlineLyricsTab = "Saved Offline",
     allLyricsTab = "All Lyrics",
     addContent = "Add Content",
     addLyric = "Add Lyric",
+    editLyricButton = "Edit Lyric",
+    editMediaButton = "Edit Video",
+    deleteMediaButton = "Delete",
     downloadOffline = "Download for Offline",
     savedOffline = "Saved Offline ✓",
     removeOffline = "Remove Offline",
     watchVideo = "Play Video",
     openInYoutube = "Watch on YouTube",
     lyricistLabel = "Lyricist",
+    composerLabel = "Composer",
     singerLabel = "Singer",
+    performanceModeLabel = "Performance Mode",
+    soloArtistLabel = "Artist (Solo)",
+    groupPerformanceLabel = "Performance (Group)",
     noResultsFound = "No matching items found",
     changeLogo = "Change Logo",
     pasteLogoUrlOrPick = "Pick a logo image or paste a URL",
     changeCoverPhoto = "Change Cover Photo",
     pasteCoverUrlOrPick = "Pick a Home cover banner photo or paste a URL",
+    editLocationTitle = "Edit / Remove Home Address",
+    deleteLocationButton = "Remove Address",
+    editTopicsButton = "Edit Topics",
+    topicsManagerTitle = "Topics & Categories Manager",
+    addCustomTopicButton = "+ Add Custom Topic",
     addMediaTitle = "Add New Song / Drama / Recitation",
     titleBnLabel = "Title (Bangla)",
     titleEnLabel = "Title (English)",
@@ -700,7 +887,7 @@ val StringsEn = AppStrings(
     autoNoticeTag = "Auto-Notice",
     markAllRead = "Mark all read",
 
-    chatBoxTitle = "USSS Chat Box",
+    chatBoxTitle = "Udvabon Chat Box",
     chatRoomTab = "Chat",
     memberListTab = "Members",
     callMemberLabel = "Call",
@@ -710,6 +897,9 @@ val StringsEn = AppStrings(
     manageSecretariatTitle = "Manage Secretariat",
     manageSecretariatSubtitle = "Director & Assistant Director can add or remove members in the Secretariat group",
     secretariatBadge = "Secretariat",
+    programPrepChatTitle = "Program Prep",
+    programPrepChatSubtitle = "Dedicated group chat for event preparation",
+    manageProgramPrepTitle = "Manage Program Prep Group",
     chatAccessHintShishu = "You have access to the Shishu Wing chat room",
     chatAccessHintKishor = "You have access to the Kishor Wing chat room",
     chatAccessHintOfficial = "As an Official, you can view and chat in both wings",
@@ -717,7 +907,7 @@ val StringsEn = AppStrings(
     sendButton = "Send",
     attachImage = "Attach Image",
 
-    aboutTitle = "Udvabon Sahitya Sangskritik Sangsad (USSS)",
+    aboutTitle = "Udvabon Sahitto Sangscritik Songsod",
     editAboutBanner = "Edit Photo",
     pasteAboutBannerUrlOrPick = "Pick an About header banner image or paste a URL",
     editAboutContent = "Edit Text",
@@ -725,13 +915,19 @@ val StringsEn = AppStrings(
     generalDescriptionBnLabel = "General Description (Bangla)",
     generalDescriptionEnLabel = "General Description (English)",
     aboutHistoryTitle = "Founding & Heritage",
-    aboutHistoryBody = "Founded in 2017 in Joypurhat, Bangladesh, Udvabon Sahitya Sangskritik Sangsad (USSS) nurtures wholesome Bengali literature, Hamd, Naat, inspiring music, recitation, and stage drama among children and youth.",
+    aboutHistoryBody = "Founded in 2017 in Joypurhat, Bangladesh, Udvabon Sahitto Sangscritik Songsod nurtures wholesome Bengali literature, Hamd, Naat, inspiring music, recitation, and stage drama among children and youth.",
     aboutMissionTitle = "Our Mission",
     aboutMissionBody = "• Regular Hamd, Naat, Ramadan, Eid & patriotic music productions\n• Youth recitation, stage drama & cultural training workshops\n• Child & youth talent nurturing under Shishu & Kishor wings",
     aboutWingsTitle = "Objectives & Wings",
     aboutWingsBody = "1. Shishu Wing — Vocal grooming, rhymes, recitation & moral values for children.\n2. Kishor Wing — Music, drama, literary circles & Udvabon TV productions.",
     leadershipTitle = "Current Leadership & Post Holders",
-    leadershipSubtitle = "Automatically updates whenever posts are changed or Director responsibility is handed over",
+    leadershipSubtitle = "Automatically updates whenever posts are assigned or updated",
+    secretariatHighlightTitle = "Secretariat",
+    wingSliderHint = "Tap or swipe between Shishu & Kishor departments",
+    sabekSectionTitle = "Sabek (Former Members)",
+    sabekSectionSubtitle = "Former designated officials & alumni",
+    addSabekButton = "+ Add Sabek",
+    tenureLabel = "Tenure (e.g., 2018–2022)",
     connectOnlineTitle = "Official Channels & QR Codes",
     udvabonTvYoutube = "Udvabon TV (YouTube)",
     udvabonFacebook = "Official Facebook Page",
@@ -744,13 +940,19 @@ val StringsEn = AppStrings(
     selfIdTitle = "You (Self ID)",
     personalDetailsTitle = "Registered Information",
     memberIdLabel = "Member ID",
+    editProfileButton = "Edit Profile / ID",
+    editMemberIdButton = "Edit ID",
+    callActionLabel = "Call",
+    messageActionLabel = "Message",
+    facebookActionLabel = "Facebook",
+    gmailActionLabel = "Gmail",
     themeSelectorTitle = "Personal UI Color Theme",
     applicationLetterTitle = "Application Letter",
-    applicationLetterSubtitle = "Enter Subject & Reason to auto-generate a formal USSS letter to the Director",
+    applicationLetterSubtitle = "Enter Subject & Reason to auto-generate a formal Udvabon letter to the Director",
     complaintSuggestionTitle = "Complaints & Suggestions",
     complaintSuggestionSubtitle = "Send feedback or complaints directly to the Director",
     directorControlsTitle = "Director Admin Controls",
-    directorControlsSubtitle = "Manage members, change posts, suspend/delete & handover",
+    directorControlsSubtitle = "Manage members, assign posts, add custom posts & suspend/delete",
     popupManagerTitle = "Popup Announcement / Event Manager",
     popupManagerSubtitle = "Create or remove a centered announcement popup banner for all users",
     googleDriveSyncTitle = "Google Drive / Sheets Backend",
@@ -789,7 +991,6 @@ val StringsEn = AppStrings(
     markReviewed = "Mark Reviewed",
     memberManagementTab = "Members",
     changePost = "Change Post",
-    handoverDirector = "Handover Director",
     suspendAccount = "Suspend",
     deleteAccount = "Delete",
     suspend3Days = "3 Days",
@@ -800,8 +1001,6 @@ val StringsEn = AppStrings(
     suspensionReasonHint = "Reason (optional)",
     confirmDeleteTitle = "Permanently Delete Account?",
     confirmDeleteMessage = "This member account will be permanently removed.",
-    confirmHandoverTitle = "Handover Director Role",
-    confirmHandoverMessage = "Transfer full Director responsibilities to this member? An automatic notice will be posted to the Notice Box.",
     appsScriptUrlLabel = "Google Apps Script Web App URL",
     testSyncNow = "Sync Now",
     viewAppsScriptCode = "View Apps Script (Code.gs) & Sheet Guide",
@@ -813,7 +1012,35 @@ val StringsEn = AppStrings(
     addOfficialPostButton = "+ Add New Official Post",
     editOfficialPostTitle = "Edit Official Post",
     postTitleBnLabel = "Post Title (Bangla)",
-    postTitleEnLabel = "Post Title (English)"
+    postTitleEnLabel = "Post Title (English)",
+    soundEffectsSetting = "Sound Effects",
+    requiredFieldErrorHint = "This field is required"
+)
+
+private val ExtrasEn = AppStringsExtras(
+    soundEffectsOnDesc = "On — Alert, success & chat chimes active",
+    soundEffectsOffDesc = "Off — App sound effects are muted",
+    soundEffectsTurnedOnToast = "Sound effects turned On ✓",
+    soundEffectsTurnedOffToast = "Sound effects turned Off",
+    newMessageAlertTitle = "New Message",
+    openChatAction = "Open Chat",
+    dismissAction = "Dismiss",
+    fullscreenVideoLabel = "Fullscreen",
+    exitFullscreenLabel = "Exit Fullscreen",
+    rotateScreenLabel = "Rotate Screen",
+    replayLabel = "Replay",
+    muteLabel = "Mute",
+    unmuteLabel = "Unmute",
+    appMakerBadge = "App Maker",
+    appMakerVerifiedAuthNote = "App Maker account (dangerrk121@gmail.com) verified — scoped UI customization & diagnostics enabled.",
+    appMakerStudioTitle = "App Maker Customization Studio",
+    appMakerStudioSubtitle = "Personal UI/layout customizer, diagnostics & config inspector",
+    makerTabCustomize = "Customize",
+    makerTabDiagnostics = "Diagnostics",
+    makerTabConfig = "Config",
+    makerResetDefaults = "Reset UI Defaults",
+    makerResetConfirm = "Maker UI settings reset to defaults ✓",
+    makerDirectorLockNote = "Director authority remains locked strictly to rakibccount@gmail.com; organization workflows & data stay untouched."
 )
 
 fun stringsFor(language: AppLanguage): AppStrings =

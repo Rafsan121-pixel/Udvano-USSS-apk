@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.AppLanguage
 import com.example.data.model.BottomTab
+import com.example.data.model.MakerCornerStyle
 import com.example.data.model.UserAccount
 import com.example.data.model.UserRole
 import com.example.i18n.LocalStrings
@@ -85,6 +86,7 @@ import com.example.ui.theme.DirectorGoldDeep
 import com.example.ui.theme.DirectorGoldGlow
 import com.example.ui.theme.DirectorGoldPrimary
 import com.example.ui.theme.LocalGlassTokens
+import com.example.ui.theme.LocalMakerUiConfig
 import com.example.ui.theme.OfficialEmeraldDeep
 import com.example.ui.theme.OfficialEmeraldGlow
 import com.example.ui.theme.OfficialEmeraldPrimary
@@ -141,7 +143,13 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val glass = LocalGlassTokens.current
-    val shape = RoundedCornerShape(cornerRadius)
+    val makerConfig = LocalMakerUiConfig.current
+    val effectiveRadius = when (makerConfig.cornerStyle) {
+        MakerCornerStyle.SHARP -> (cornerRadius.value * 0.45f).coerceAtLeast(8f).dp
+        MakerCornerStyle.ROUNDED -> cornerRadius
+        MakerCornerStyle.PILL -> (cornerRadius.value * 1.32f).coerceAtMost(32f).dp
+    }
+    val shape = RoundedCornerShape(effectiveRadius)
     val bgColor by animateColorAsState(
         targetValue = if (strong) glass.glassSurfaceStrong else glass.glassSurface,
         animationSpec = tween(250),
@@ -407,12 +415,16 @@ fun UdvabonTopHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                 Text(
-                    text = strings.appTitleShort,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    text = strings.orgFullName,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp
+                    ),
                     color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
@@ -518,7 +530,10 @@ fun FloatingGlassBottomBar(
     activeTab: BottomTab,
     unreadNoticeCount: Int,
     onSelectTab: (BottomTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unreadChatCount: Int = 0,
+    userPhotoUri: String? = null,
+    userName: String = ""
 ) {
     val strings = LocalStrings.current
     val glass = LocalGlassTokens.current
@@ -586,15 +601,62 @@ fun FloatingGlassBottomBar(
                                             fontSize = 9.sp
                                         )
                                     }
+                                } else if (tab == BottomTab.CHAT && unreadChatCount > 0) {
+                                    Badge(containerColor = DirectorGoldPrimary) {
+                                        Text(
+                                            text = unreadChatCount.coerceAtMost(99).toString(),
+                                            color = Color.White,
+                                            fontSize = 9.sp
+                                        )
+                                    }
                                 }
                             }
                         ) {
-                            Icon(
-                                imageVector = if (selected) icons.first else icons.second,
-                                contentDescription = label,
-                                tint = contentColor,
-                                modifier = Modifier.size(21.dp)
-                            )
+                            if (tab == BottomTab.YOU && (!userPhotoUri.isNullOrBlank() || userName.isNotBlank())) {
+                                val initials = userName.trim().split(" ")
+                                    .filter { it.isNotBlank() }
+                                    .take(1)
+                                    .joinToString("") { it.first().toString() }
+                                    .ifBlank { "U" }
+                                Box(
+                                    modifier = Modifier
+                                        .size(23.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+                                            shape = CircleShape
+                                        )
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!userPhotoUri.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = userPhotoUri,
+                                            contentDescription = label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = initials,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = if (selected) icons.first else icons.second,
+                                    contentDescription = label,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(

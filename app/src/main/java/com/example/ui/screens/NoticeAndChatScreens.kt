@@ -78,7 +78,9 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.NoticeAudience
 import com.example.data.model.NoticeItem
 import com.example.data.model.UserAccount
+import com.example.data.model.UserRole
 import com.example.data.model.Wing
+import com.example.data.model.isPermanentDirectorEmail
 import com.example.i18n.LocalStrings
 import com.example.ui.components.GlassCard
 import com.example.ui.components.RoleBadgePill
@@ -87,6 +89,7 @@ import com.example.ui.components.UserRoleBadgesRow
 import com.example.ui.theme.DirectorGoldPrimary
 import com.example.ui.theme.LocalGlassTokens
 import com.example.ui.theme.StatusSuccess
+import com.example.util.LocalSoundEffects
 
 @Composable
 fun NoticeScreen(
@@ -94,6 +97,8 @@ fun NoticeScreen(
     latestBanner: NoticeItem?,
     language: AppLanguage,
     activeUser: UserAccount,
+    isDirector: Boolean,
+    isOfficial: Boolean,
     onDismissBanner: () -> Unit,
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
@@ -130,7 +135,7 @@ fun NoticeScreen(
                 }
             }
 
-            if (activeUser.role.isDirector) {
+            if (isDirector) {
                 item {
                     GlassCard(
                         borderColor = DirectorGoldPrimary.copy(alpha = 0.7f),
@@ -228,7 +233,7 @@ fun NoticeScreen(
                 }
             }
 
-            if (!activeUser.role.isOfficial) {
+            if (!isOfficial) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -354,7 +359,7 @@ fun NoticeScreen(
             }
         }
 
-        if (activeUser.role.isOfficial) {
+        if (isOfficial) {
             FloatingActionButton(
                 onClick = {
                     createNoticeDefaultAudience = NoticeAudience.ALL
@@ -428,13 +433,17 @@ fun NoticeScreen(
     }
 
     if (showCreateNoticeDialog) {
+        val soundEffects = LocalSoundEffects.current
         var titleBn by remember { mutableStateOf("") }
         var titleEn by remember { mutableStateOf("") }
         var bodyBn by remember { mutableStateOf("") }
         var bodyEn by remember { mutableStateOf("") }
+        var showErrors by remember { mutableStateOf(false) }
+        val titleMissing = showErrors && titleBn.isBlank()
+        val bodyMissing = showErrors && bodyBn.isBlank()
         var selectedAudience by remember(createNoticeDefaultAudience) {
             mutableStateOf(
-                if (activeUser.role.isDirector) createNoticeDefaultAudience else NoticeAudience.ALL
+                if (isDirector) createNoticeDefaultAudience else NoticeAudience.ALL
             )
         }
 
@@ -454,7 +463,7 @@ fun NoticeScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (activeUser.role.isDirector) {
+                    if (isDirector) {
                         Text(
                             text = strings.noticeAudienceLabel,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -482,18 +491,35 @@ fun NoticeScreen(
                             )
                         }
                     }
-                    OutlinedTextField(value = titleBn, onValueChange = { titleBn = it }, label = { Text("${strings.noticeHeading} (বাংলা)") })
+                    OutlinedTextField(
+                        value = titleBn,
+                        onValueChange = { titleBn = it },
+                        label = { Text("${strings.noticeHeading} (বাংলা)") },
+                        isError = titleMissing,
+                        supportingText = if (titleMissing) { { Text(strings.requiredFieldErrorHint) } } else null
+                    )
                     OutlinedTextField(value = titleEn, onValueChange = { titleEn = it }, label = { Text("${strings.noticeHeading} (EN)") })
-                    OutlinedTextField(value = bodyBn, onValueChange = { bodyBn = it }, label = { Text("${strings.noticeDetails} (বাংলা)") }, minLines = 3)
+                    OutlinedTextField(
+                        value = bodyBn,
+                        onValueChange = { bodyBn = it },
+                        label = { Text("${strings.noticeDetails} (বাংলা)") },
+                        isError = bodyMissing,
+                        supportingText = if (bodyMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                        minLines = 3
+                    )
                     OutlinedTextField(value = bodyEn, onValueChange = { bodyEn = it }, label = { Text("${strings.noticeDetails} (EN)") }, minLines = 3)
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = titleBn.isNotBlank() && bodyBn.isNotBlank(),
                     onClick = {
-                        onPublishNotice(titleBn, titleEn, bodyBn, bodyEn, selectedAudience)
-                        showCreateNoticeDialog = false
+                        if (titleBn.isBlank() || bodyBn.isBlank()) {
+                            showErrors = true
+                            soundEffects.playError()
+                        } else {
+                            onPublishNotice(titleBn, titleEn, bodyBn, bodyEn, selectedAudience)
+                            showCreateNoticeDialog = false
+                        }
                     },
                     modifier = Modifier.testTag("submit_notice_button")
                 ) { Text(strings.submitButton) }
@@ -510,11 +536,14 @@ fun ChatBoxScreen(
     chats: List<ChatMessage>,
     allUsers: List<UserAccount>,
     activeUser: UserAccount,
+    isOfficial: Boolean,
+    canManageSecretariat: Boolean,
     language: AppLanguage,
     availableChannels: List<ChatChannel>,
     effectiveChannel: ChatChannel,
     onSelectChannel: (ChatChannel) -> Unit,
     onOpenSecretariatManager: () -> Unit,
+    onInspectUser: (UserAccount) -> Unit,
     onSendMessage: (ChatChannel, String, String?) -> Unit,
     onToggleReaction: (String, String) -> Unit
 ) {
@@ -528,6 +557,8 @@ fun ChatBoxScreen(
         allUsers
             .filter { user ->
                 user.status == AccountStatus.ACTIVE && when (effectiveChannel) {
+                    ChatChannel.PROGRAM_PREP -> user.isProgramPrepMember ||
+                        (user.role == UserRole.DIRECTOR && isPermanentDirectorEmail(user.gmail))
                     ChatChannel.SECRETARIAT -> user.isSecretariat
                     ChatChannel.SHISHU -> user.role.isOfficial || user.wing == Wing.SHISHU
                     ChatChannel.KISHOR -> user.role.isOfficial || user.wing == Wing.KISHOR
@@ -577,8 +608,9 @@ fun ChatBoxScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = when {
+                        effectiveChannel == ChatChannel.PROGRAM_PREP -> strings.programPrepChatSubtitle
                         effectiveChannel == ChatChannel.SECRETARIAT -> strings.secretariatAccessHint
-                        activeUser.role.isOfficial -> strings.chatAccessHintOfficial
+                        isOfficial -> strings.chatAccessHintOfficial
                         activeUser.wing == Wing.SHISHU -> strings.chatAccessHintShishu
                         else -> strings.chatAccessHintKishor
                     },
@@ -596,7 +628,7 @@ fun ChatBoxScreen(
                             FilterChip(
                                 selected = effectiveChannel == channel,
                                 onClick = { onSelectChannel(channel) },
-                                leadingIcon = if (channel == ChatChannel.SECRETARIAT) {
+                                leadingIcon = if (channel == ChatChannel.SECRETARIAT || channel == ChatChannel.PROGRAM_PREP) {
                                     {
                                         Icon(
                                             Icons.Filled.Lock,
@@ -625,7 +657,7 @@ fun ChatBoxScreen(
                     }
                 }
 
-                if (activeUser.role.canManageSecretariat) {
+                if (canManageSecretariat) {
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(
                         onClick = onOpenSecretariatManager,
@@ -685,7 +717,11 @@ fun ChatBoxScreen(
                 }
                 items(groupMembers, key = { it.id }) { member ->
                     val dialNumber = member.mobile.filter { ch -> ch.isDigit() || ch == '+' }
-                    GlassCard(cornerRadius = 16.dp, strong = member.role.isOfficial) {
+                    GlassCard(
+                        cornerRadius = 16.dp,
+                        strong = member.role.isOfficial,
+                        onClick = { onInspectUser(member) }
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -700,12 +736,25 @@ fun ChatBoxScreen(
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = member.fullName,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = member.fullName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (member.memberId.isNotBlank()) {
+                                        Text(
+                                            text = member.memberId,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = DirectorGoldPrimary
+                                        )
+                                    }
+                                }
                                 Spacer(Modifier.height(4.dp))
                                 UserRoleBadgesRow(user = member, language = language)
                                 if (member.isSecretariat && activeUser.isSecretariat) {
@@ -774,6 +823,9 @@ fun ChatBoxScreen(
                         language = language,
                         isMine = isMine,
                         glassSurface = glass.glassSurfaceStrong,
+                        onInspectSender = {
+                            senderUser?.let(onInspectUser)
+                        },
                         onToggleReaction = { emoji -> onToggleReaction(msg.id, emoji) }
                     )
                 }
@@ -871,6 +923,7 @@ private fun ChatBubbleItem(
     language: AppLanguage,
     isMine: Boolean,
     glassSurface: Color,
+    onInspectSender: () -> Unit,
     onToggleReaction: (String) -> Unit
 ) {
     val quickEmojis = listOf("❤️", "👍", "🌟", "🤲")
@@ -886,7 +939,10 @@ private fun ChatBubbleItem(
                 name = message.senderName,
                 role = avatarRole,
                 photoUri = sender?.photoUri ?: message.senderPhotoUri,
-                size = 36.dp
+                size = 36.dp,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = sender != null, onClick = onInspectSender)
             )
             Spacer(Modifier.width(8.dp))
         }
@@ -896,7 +952,12 @@ private fun ChatBubbleItem(
             horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
         ) {
             if (!isMine) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = sender != null, onClick = onInspectSender)
+                ) {
                     Text(
                         text = message.senderName,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
@@ -985,3 +1046,206 @@ private fun ChatBubbleItem(
         }
     }
 }
+
+@Composable
+fun ProgramPrepChatDialog(
+    chats: List<ChatMessage>,
+    allUsers: List<UserAccount>,
+    activeUser: UserAccount,
+    isDirector: Boolean,
+    language: AppLanguage,
+    onOpenProgramPrepManager: () -> Unit,
+    onInspectUser: (UserAccount) -> Unit,
+    onSendMessage: (String, String?) -> Unit,
+    onToggleReaction: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val glass = LocalGlassTokens.current
+    val prepMessages = remember(chats) {
+        chats.filter { it.effectiveChannel == ChatChannel.PROGRAM_PREP }
+    }
+    val prepMembers = remember(allUsers) {
+        allUsers
+            .filter {
+                it.status == AccountStatus.ACTIVE &&
+                    (it.isProgramPrepMember || (it.role == UserRole.DIRECTOR && isPermanentDirectorEmail(it.gmail)))
+            }
+            .sortedBy { it.highestPriorityRole.hierarchyRank }
+    }
+
+    var showMembersTab by remember { mutableStateOf(false) }
+    var messageInput by remember { mutableStateOf("") }
+    var pendingAttachmentUri by remember { mutableStateOf<String?>(null) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) pendingAttachmentUri = uri.toString()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.programPrepChatTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = strings.programPrepChatSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (isDirector) {
+                    IconButton(
+                        onClick = onOpenProgramPrepManager,
+                        modifier = Modifier.testTag("program_prep_dialog_manage_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AdminPanelSettings,
+                            contentDescription = strings.manageProgramPrepTitle,
+                            tint = DirectorGoldPrimary
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(430.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showMembersTab,
+                        onClick = { showMembersTab = false },
+                        label = { Text(strings.chatRoomTab) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = showMembersTab,
+                        onClick = { showMembersTab = true },
+                        label = { Text("${strings.memberListTab} (${prepMembers.size})") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+
+                if (showMembersTab) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(prepMembers, key = { it.id }) { member ->
+                            GlassCard(
+                                cornerRadius = 14.dp,
+                                onClick = { onInspectUser(member) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RoleRingAvatar(member.fullName, member.highestPriorityRole, member.photoUri, size = 38.dp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(member.fullName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                        UserRoleBadgesRow(user = member, language = language)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(prepMessages, key = { it.id }) { msg ->
+                            val sender = remember(allUsers, msg.senderId) {
+                                allUsers.firstOrNull { it.id == msg.senderId }
+                            }
+                            ChatBubbleItem(
+                                message = msg,
+                                sender = sender,
+                                language = language,
+                                isMine = msg.senderId == activeUser.id,
+                                glassSurface = glass.glassSurfaceStrong,
+                                onInspectSender = { sender?.let(onInspectUser) },
+                                onToggleReaction = { emoji -> onToggleReaction(msg.id, emoji) }
+                            )
+                        }
+                    }
+
+                    if (pendingAttachmentUri != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AsyncImage(
+                                model = pendingAttachmentUri,
+                                contentDescription = strings.attachImage,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+                            )
+                            TextButton(onClick = { pendingAttachmentUri = null }) { Text(strings.cancelButton) }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        ) {
+                            Icon(Icons.Filled.Image, contentDescription = strings.attachImage, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        OutlinedTextField(
+                            value = messageInput,
+                            onValueChange = { messageInput = it },
+                            placeholder = { Text(strings.typeMessageHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("program_prep_message_input")
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = {
+                                onSendMessage(messageInput, pendingAttachmentUri)
+                                messageInput = ""
+                                pendingAttachmentUri = null
+                            },
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .testTag("program_prep_send_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = strings.sendButton,
+                                tint = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+

@@ -29,12 +29,19 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
-    function isVerifiedAdmin() {
+    function isFixedDirectorEmail() {
       return isSignedIn() &&
              ('email' in request.auth.token) &&
              ('email_verified' in request.auth.token) &&
-             request.auth.token.email == 'dangerrk121@gmail.com' &&
+             request.auth.token.email == 'rakibccount@gmail.com' &&
              request.auth.token.email_verified == true;
+    }
+
+    function hasNoDirectorRole(data) {
+      return data.role != 'DIRECTOR' &&
+             (!('requestedRole' in data) || data.requestedRole != 'DIRECTOR') &&
+             (!('additionalRoles' in data) || !('DIRECTOR' in data.additionalRoles)) &&
+             (!('requestedAdditionalRoles' in data) || !('DIRECTOR' in data.requestedAdditionalRoles));
     }
 
     function rosterPath(uid) {
@@ -57,12 +64,12 @@ service cloud.firestore {
       return hasRosterProfile() && myRoster().status == 'ACTIVE';
     }
 
-    function isActiveOfficial() {
-      return isActiveMember() && myRoster().role != 'STUDENT';
+    function isActiveDirector() {
+      return isFixedDirectorEmail() && isActiveMember() && myRoster().role == 'DIRECTOR';
     }
 
-    function isActiveDirector() {
-      return isActiveMember() && myRoster().role == 'DIRECTOR';
+    function isActiveOfficial() {
+      return isFixedDirectorEmail() || (isActiveMember() && myRoster().role != 'STUDENT' && myRoster().role != 'DIRECTOR');
     }
 
     function isActiveAssistantDirector() {
@@ -70,11 +77,15 @@ service cloud.firestore {
     }
 
     function isCanAddContentOfficial() {
-      return isActiveMember() && myRoster().role in ['DIRECTOR', 'ASSISTANT_DIRECTOR'];
+      return isFixedDirectorEmail() || (isActiveMember() && myRoster().role == 'ASSISTANT_DIRECTOR');
     }
 
     function isSecretariatMember() {
-      return isActiveMember() && myRoster().isSecretariat == true;
+      return isFixedDirectorEmail() || (isActiveMember() && myRoster().isSecretariat == true);
+    }
+
+    function isProgramPrepMember() {
+      return isFixedDirectorEmail() || (isActiveMember() && ('isProgramPrepMember' in myRoster()) && myRoster().isProgramPrepMember == true);
     }
 
     function activeUserWing() {
@@ -83,10 +94,6 @@ service cloud.firestore {
 
     function orgConfigExists() {
       return exists(orgConfigPath());
-    }
-
-    function orgHasNoDirector() {
-      return !orgConfigExists() || get(orgConfigPath()).data.hasDirector == false;
     }
 
     function orgIsInInitialSetup() {
@@ -140,7 +147,8 @@ service cloud.firestore {
                'logoUrl', 'coverPhotoUrl', 'aboutBannerImageUrl',
                'youtubeTitleBn', 'youtubeTitleEn', 'youtubeChannelUrl',
                'facebookTitleBn', 'facebookTitleEn', 'facebookPageUrl',
-               'customOfficialPosts', 'customLinks', 'aboutContent', 'activePopup',
+               'customOfficialPosts', 'customLinks', 'customTopics', 'topicOverrides', 'sabekMembers',
+               'aboutContent', 'activePopup',
                'initialSetupComplete', 'hasDirector', 'directorUid', 'appsScriptWebAppUrl',
                'createdAt', 'updatedAt'
              ]) &&
@@ -160,6 +168,9 @@ service cloud.firestore {
              data.facebookPageUrl is string && data.facebookPageUrl.size() <= 500 &&
              data.customOfficialPosts is list && data.customOfficialPosts.size() <= 40 &&
              data.customLinks is list && data.customLinks.size() <= 40 &&
+             isValidBoundedList(data, 'customTopics', 40) &&
+             (!('topicOverrides' in data) || (data.topicOverrides is map && data.topicOverrides.size() <= 60)) &&
+             isValidBoundedList(data, 'sabekMembers', 80) &&
              data.aboutContent is map &&
              (!('activePopup' in data) || data.activePopup is map) &&
              data.initialSetupComplete is bool &&
@@ -177,19 +188,21 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'uid', 'fullName', 'fatherName', 'motherName', 'mobile', 'address',
-               'presentAddress', 'permanentAddress', 'gmail', 'facebookLink',
+               'presentAddress', 'permanentAddress', 'gmail', 'facebookLink', 'bloodGroup', 'memberId',
                'dateOfBirth', 'educationalInstitution', 'photoUri', 'wing',
                'role', 'requestedRole', 'additionalRoles', 'additionalCustomPosts',
                'customPostId', 'customPostTitleBn', 'customPostTitleEn',
                'requestedCustomPostId', 'requestedCustomPostTitleBn', 'requestedCustomPostTitleEn',
                'requestedAdditionalRoles', 'requestedAdditionalCustomPosts',
-               'status', 'isSecretariat', 'suspendedUntilMillis', 'suspensionReason',
+               'status', 'isSecretariat', 'isProgramPrepMember', 'suspendedUntilMillis', 'suspensionReason',
                'joinedAtMillis', 'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.uid) &&
              data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
              data.mobile is string && data.mobile.size() >= 3 && data.mobile.size() <= 30 &&
              data.gmail is string && data.gmail.size() <= 160 &&
+             isValidOptionalString(data, 'bloodGroup', 20) &&
+             isValidOptionalString(data, 'memberId', 30) &&
              (!('presentAddress' in data) || (data.presentAddress is map && data.presentAddress.keys().hasOnly(['village', 'postOffice', 'upazila', 'district', 'division']))) &&
              (!('permanentAddress' in data) || (data.permanentAddress is map && data.permanentAddress.keys().hasOnly(['village', 'postOffice', 'upazila', 'district', 'division']))) &&
              (!('address' in data) || (data.address is string && data.address.size() <= 500)) &&
@@ -203,6 +216,7 @@ service cloud.firestore {
              (!('requestedAdditionalCustomPosts' in data) || (data.requestedAdditionalCustomPosts is list && data.requestedAdditionalCustomPosts.size() <= 15)) &&
              data.status in ['ACTIVE', 'PENDING_APPROVAL', 'SUSPENDED', 'REJECTED'] &&
              data.isSecretariat is bool &&
+             (!('isProgramPrepMember' in data) || data.isProgramPrepMember is bool) &&
              (!('suspendedUntilMillis' in data) || data.suspendedUntilMillis is int) &&
              (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 300)) &&
              data.joinedAtMillis is int &&
@@ -216,14 +230,16 @@ service cloud.firestore {
                'joinedAtMillis', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'uid', 'fullName', 'photoUri', 'wing', 'role',
+               'uid', 'fullName', 'photoUri', 'bloodGroup', 'memberId', 'wing', 'role',
                'additionalRoles', 'additionalCustomPosts',
                'customPostId', 'customPostTitleBn', 'customPostTitleEn',
-               'status', 'isSecretariat', 'joinedAtMillis', 'createdAt', 'updatedAt'
+               'status', 'isSecretariat', 'isProgramPrepMember', 'joinedAtMillis', 'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.uid) &&
              data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
              isValidOptionalString(data, 'photoUri', 1000) &&
+             isValidOptionalString(data, 'bloodGroup', 20) &&
+             isValidOptionalString(data, 'memberId', 30) &&
              isValidWing(data.wing) &&
              isValidRole(data.role) &&
              isValidBoundedList(data, 'additionalRoles', 10) &&
@@ -233,6 +249,7 @@ service cloud.firestore {
              isValidOptionalString(data, 'customPostTitleEn', 120) &&
              isValidAccountStatus(data.status) &&
              data.isSecretariat is bool &&
+             (!('isProgramPrepMember' in data) || data.isProgramPrepMember is bool) &&
              data.joinedAtMillis is int &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -244,13 +261,14 @@ service cloud.firestore {
                'addedById', 'addedByName', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'titleBn', 'titleEn', 'category', 'subCategory', 'youtubeUrl',
+               'titleBn', 'titleEn', 'category', 'subCategory', 'topicLabel', 'youtubeUrl',
                'lyricId', 'artistName', 'addedById', 'addedByName', 'createdAt', 'updatedAt'
              ]) &&
              data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 200 &&
              data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
              data.category in ['SONG', 'DRAMA', 'RECITATION'] &&
              data.subCategory is string && data.subCategory.size() <= 40 &&
+             isValidOptionalString(data, 'topicLabel', 80) &&
              data.youtubeUrl is string && data.youtubeUrl.size() >= 1 && data.youtubeUrl.size() <= 500 &&
              isValidOptionalString(data, 'lyricId', 128) &&
              isValidOptionalString(data, 'artistName', 160) &&
@@ -266,15 +284,40 @@ service cloud.firestore {
                'addedById', 'addedByName', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'titleBn', 'titleEn', 'subCategory', 'lyricist', 'singer', 'lyricsText',
+               'titleBn', 'titleEn', 'subCategory', 'topicLabel', 'lyricist', 'composer',
+               'singer', 'performanceMode', 'lyricsText',
                'youtubeUrl', 'addedById', 'addedByName', 'createdAt', 'updatedAt'
              ]) &&
              data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 200 &&
              data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
              data.subCategory is string && data.subCategory.size() <= 40 &&
+             isValidOptionalString(data, 'topicLabel', 80) &&
              isValidOptionalString(data, 'lyricist', 160) &&
+             isValidOptionalString(data, 'composer', 160) &&
              isValidOptionalString(data, 'singer', 160) &&
+             (!('performanceMode' in data) || data.performanceMode in ['SOLO', 'GROUP']) &&
              data.lyricsText is string && data.lyricsText.size() >= 1 && data.lyricsText.size() <= 15000 &&
+             isValidOptionalString(data, 'youtubeUrl', 500) &&
+             isValidId(data.addedById) &&
+             data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 120 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDrama(data) {
+      return data.keys().hasAll([
+               'titleBn', 'titleEn', 'themeText',
+               'addedById', 'addedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'titleBn', 'titleEn', 'topic', 'characters', 'themeText',
+               'youtubeUrl', 'addedById', 'addedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.titleBn is string && data.titleBn.size() >= 1 && data.titleBn.size() <= 200 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 200 &&
+             isValidOptionalString(data, 'topic', 80) &&
+             isValidOptionalString(data, 'characters', 2000) &&
+             data.themeText is string && data.themeText.size() >= 1 && data.themeText.size() <= 15000 &&
              isValidOptionalString(data, 'youtubeUrl', 500) &&
              isValidId(data.addedById) &&
              data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 120 &&
@@ -318,7 +361,7 @@ service cloud.firestore {
                'reactionUsers', 'timeLabel', 'createdAt', 'updatedAt'
              ]) &&
              isValidWing(data.wing) &&
-             data.channel in ['SHISHU', 'KISHOR', 'SECRETARIAT'] &&
+             data.channel in ['SHISHU', 'KISHOR', 'SECRETARIAT', 'PROGRAM_PREP'] &&
              isValidId(data.senderId) &&
              data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
              isValidRole(data.senderRole) &&
@@ -377,7 +420,8 @@ service cloud.firestore {
     }
 
     function canAccessChannel(channel) {
-      return (channel == 'SECRETARIAT' && isSecretariatMember()) ||
+      return (channel == 'PROGRAM_PREP' && isProgramPrepMember()) ||
+             (channel == 'SECRETARIAT' && isSecretariatMember()) ||
              (channel == 'SHISHU' && (isActiveOfficial() || activeUserWing() == 'SHISHU')) ||
              (channel == 'KISHOR' && (isActiveOfficial() || activeUserWing() == 'KISHOR'));
     }
@@ -390,40 +434,30 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        docId == 'config' &&
-                       isValidOrgSettings(incoming()) && (
-                         isVerifiedAdmin() || (
-                           incoming().hasDirector == true &&
-                           incoming().directorUid == request.auth.uid &&
-                           existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'DIRECTOR' &&
-                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE'
-                         )
-                       );
+                       isValidOrgSettings(incoming()) &&
+                       isFixedDirectorEmail() &&
+                       incoming().hasDirector == true &&
+                       incoming().directorUid == request.auth.uid &&
+                       existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'DIRECTOR' &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE';
 
       allow update: if isSignedIn() &&
                        docId == 'config' &&
                        isValidOrgSettings(incoming()) &&
-                       incoming().createdAt == existing().createdAt && (
-                         isActiveDirector() ||
-                         isVerifiedAdmin() || (
-                           existing().hasDirector == false &&
-                           incoming().hasDirector == true &&
-                           incoming().directorUid == request.auth.uid &&
-                           existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'DIRECTOR'
-                         )
-                       );
+                       incoming().createdAt == existing().createdAt &&
+                       isFixedDirectorEmail();
 
       allow delete: if false;
     }
 
     match /users/{userId} {
-      // Strict PII protection: regular students can only read their own /users doc; officials & admin can read roster PII
+      // Strict PII protection: regular students can only read their own /users doc; officials & fixed Director can read roster PII
       allow get: if isSignedIn() && isValidId(userId) && (
-        isOwner(userId) || isActiveOfficial() || isVerifiedAdmin()
+        isOwner(userId) || isActiveOfficial() || isFixedDirectorEmail()
       );
       allow list: if isSignedIn() && (
-        existing().uid == request.auth.uid || isActiveOfficial() || isVerifiedAdmin()
+        existing().uid == request.auth.uid || isActiveOfficial() || isFixedDirectorEmail()
       );
 
       allow create: if isSignedIn() &&
@@ -435,40 +469,46 @@ service cloud.firestore {
                        getAfter(rosterPath(userId)).data.uid == userId &&
                        getAfter(rosterPath(userId)).data.role == incoming().role &&
                        getAfter(rosterPath(userId)).data.status == incoming().status &&
-                       getAfter(rosterPath(userId)).data.isSecretariat == incoming().isSecretariat && (
-                         isVerifiedAdmin() ||
-                         // First Director self-registration atomically initializes org_settings/config
+                       getAfter(rosterPath(userId)).data.isSecretariat == incoming().isSecretariat &&
+                       (!('isProgramPrepMember' in incoming()) || incoming().isProgramPrepMember == false) && (
+                         // Permanent Director self-registration (only verified rakibccount@gmail.com)
                          (
+                           isFixedDirectorEmail() &&
                            incoming().role == 'DIRECTOR' &&
                            incoming().status == 'ACTIVE' &&
-                           orgHasNoDirector() &&
                            existsAfter(orgConfigPath()) &&
                            getAfter(orgConfigPath()).data.hasDirector == true &&
                            getAfter(orgConfigPath()).data.directorUid == request.auth.uid
                          ) ||
-                         // Initial setup direct activation for initial officials (no Director approval needed yet)
+                         // Non-Director accounts can NEVER claim DIRECTOR
                          (
-                           orgIsInInitialSetup() &&
-                           incoming().role != 'DIRECTOR' &&
-                           incoming().status == 'ACTIVE' &&
-                           incoming().isSecretariat == false
-                         ) ||
-                         // Post-setup general student direct activation
-                         (
-                           incoming().role == 'STUDENT' &&
-                           incoming().requestedRole == 'STUDENT' &&
-                           (!('additionalRoles' in incoming()) || incoming().additionalRoles.size() == 0) &&
-                           (!('additionalCustomPosts' in incoming()) || incoming().additionalCustomPosts.size() == 0) &&
-                           incoming().status == 'ACTIVE' &&
-                           incoming().isSecretariat == false
-                         ) ||
-                         // Post-setup official request: MUST start as STUDENT + PENDING_APPROVAL until Director approves ("হ্যাঁ")
-                         (
-                           incoming().role == 'STUDENT' &&
-                           (!('additionalRoles' in incoming()) || incoming().additionalRoles.size() == 0) &&
-                           (!('additionalCustomPosts' in incoming()) || incoming().additionalCustomPosts.size() == 0) &&
-                           incoming().status == 'PENDING_APPROVAL' &&
-                           incoming().isSecretariat == false
+                           hasNoDirectorRole(incoming()) && (
+                             // Initial setup direct activation for initial officials (no Director approval needed yet)
+                             (
+                               orgIsInInitialSetup() &&
+                               incoming().status == 'ACTIVE' &&
+                               incoming().isSecretariat == false
+                             ) ||
+                             // Post-setup general student direct activation
+                             (
+                               incoming().role == 'STUDENT' &&
+                               incoming().requestedRole == 'STUDENT' &&
+                               (!('additionalRoles' in incoming()) || incoming().additionalRoles.size() == 0) &&
+                               (!('additionalCustomPosts' in incoming()) || incoming().additionalCustomPosts.size() == 0) &&
+                               (!('requestedAdditionalRoles' in incoming()) || incoming().requestedAdditionalRoles.size() == 0) &&
+                               (!('requestedAdditionalCustomPosts' in incoming()) || incoming().requestedAdditionalCustomPosts.size() == 0) &&
+                               incoming().status == 'ACTIVE' &&
+                               incoming().isSecretariat == false
+                             ) ||
+                             // Post-setup official request: MUST start as STUDENT + PENDING_APPROVAL until Director approves ("হ্যাঁ")
+                             (
+                               incoming().role == 'STUDENT' &&
+                               (!('additionalRoles' in incoming()) || incoming().additionalRoles.size() == 0) &&
+                               (!('additionalCustomPosts' in incoming()) || incoming().additionalCustomPosts.size() == 0) &&
+                               incoming().status == 'PENDING_APPROVAL' &&
+                               incoming().isSecretariat == false
+                             )
+                           )
                          )
                        );
 
@@ -476,9 +516,9 @@ service cloud.firestore {
                        isValidId(userId) &&
                        isValidUserAccount(incoming()) &&
                        incoming().uid == existing().uid &&
-                       incoming().createdAt == existing().createdAt && (
-                         isVerifiedAdmin() ||
-                         isActiveDirector() ||
+                       incoming().createdAt == existing().createdAt &&
+                       (hasNoDirectorRole(incoming()) || (isFixedDirectorEmail() && isOwner(userId))) && (
+                         isFixedDirectorEmail() ||
                          (
                            isActiveAssistantDirector() &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['isSecretariat', 'updatedAt'])
@@ -487,7 +527,7 @@ service cloud.firestore {
                            isOwner(userId) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'fullName', 'fatherName', 'motherName', 'mobile', 'address',
-                             'presentAddress', 'permanentAddress', 'facebookLink',
+                             'presentAddress', 'permanentAddress', 'facebookLink', 'bloodGroup',
                              'dateOfBirth', 'educationalInstitution', 'photoUri', 'wing', 'updatedAt'
                            ])
                          )
@@ -495,20 +535,20 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() &&
                        isValidId(userId) &&
-                       (isActiveDirector() || isVerifiedAdmin()) &&
+                       isFixedDirectorEmail() &&
                        userId != request.auth.uid;
     }
 
     match /roster/{userId} {
       // Non-PII directory for leadership display and chat member cards
       allow get: if isSignedIn() && isValidId(userId) && (
-        isOwner(userId) || existing().status == 'ACTIVE' || isActiveOfficial() || isVerifiedAdmin()
+        isOwner(userId) || existing().status == 'ACTIVE' || isActiveOfficial() || isFixedDirectorEmail()
       );
       allow list: if isSignedIn() && (
         existing().status == 'ACTIVE' ||
         existing().uid == request.auth.uid ||
         isActiveOfficial() ||
-        isVerifiedAdmin()
+        isFixedDirectorEmail()
       );
 
       allow create: if isSignedIn() &&
@@ -516,97 +556,116 @@ service cloud.firestore {
                        isOwner(userId) &&
                        isValidRosterMember(incoming()) &&
                        incoming().uid == request.auth.uid &&
+                       (hasNoDirectorRole(incoming()) || isFixedDirectorEmail()) &&
                        existsAfter(/databases/$(database)/documents/users/$(userId));
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidRosterMember(incoming()) &&
                        incoming().uid == existing().uid &&
-                       incoming().createdAt == existing().createdAt && (
-                         isVerifiedAdmin() ||
-                         isActiveDirector() ||
+                       incoming().createdAt == existing().createdAt &&
+                       (hasNoDirectorRole(incoming()) || (isFixedDirectorEmail() && isOwner(userId))) && (
+                         isFixedDirectorEmail() ||
                          (
                            isActiveAssistantDirector() &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['isSecretariat', 'updatedAt'])
                          ) ||
                          (
                            isOwner(userId) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'photoUri', 'wing', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'photoUri', 'bloodGroup', 'wing', 'updatedAt'])
                          )
                        );
 
       allow delete: if isSignedIn() &&
                        isValidId(userId) &&
-                       (isActiveDirector() || isVerifiedAdmin()) &&
+                       isFixedDirectorEmail() &&
                        userId != request.auth.uid;
     }
 
     match /media/{mediaId} {
-      allow get: if isSignedIn() && isValidId(mediaId) && (isActiveMember() || isVerifiedAdmin());
-      allow list: if isSignedIn() && (isActiveMember() || isVerifiedAdmin());
+      allow get: if isSignedIn() && isValidId(mediaId) && (isActiveMember() || isFixedDirectorEmail());
+      allow list: if isSignedIn() && (isActiveMember() || isFixedDirectorEmail());
       allow create: if isSignedIn() &&
                        isValidId(mediaId) &&
                        isValidMedia(incoming()) &&
                        incoming().addedById == request.auth.uid &&
-                       (isCanAddContentOfficial() || isVerifiedAdmin());
+                       isCanAddContentOfficial();
       allow update: if isSignedIn() &&
                        isValidId(mediaId) &&
                        isValidMedia(incoming()) &&
                        incoming().addedById == existing().addedById &&
                        incoming().createdAt == existing().createdAt &&
-                       (isCanAddContentOfficial() || isVerifiedAdmin());
-      allow delete: if isSignedIn() && isValidId(mediaId) && (isCanAddContentOfficial() || isVerifiedAdmin());
+                       isFixedDirectorEmail();
+      allow delete: if isSignedIn() && isValidId(mediaId) && isFixedDirectorEmail();
     }
 
     match /lyrics/{lyricId} {
-      allow get: if isSignedIn() && isValidId(lyricId) && (isActiveMember() || isVerifiedAdmin());
-      allow list: if isSignedIn() && (isActiveMember() || isVerifiedAdmin());
+      allow get: if isSignedIn() && isValidId(lyricId) && (isActiveMember() || isFixedDirectorEmail());
+      allow list: if isSignedIn() && (isActiveMember() || isFixedDirectorEmail());
       allow create: if isSignedIn() &&
                        isValidId(lyricId) &&
                        isValidLyric(incoming()) &&
                        incoming().addedById == request.auth.uid &&
-                       (isCanAddContentOfficial() || isVerifiedAdmin());
+                       isCanAddContentOfficial();
       allow update: if isSignedIn() &&
                        isValidId(lyricId) &&
                        isValidLyric(incoming()) &&
                        incoming().addedById == existing().addedById &&
                        incoming().createdAt == existing().createdAt &&
-                       (isCanAddContentOfficial() || isVerifiedAdmin());
-      allow delete: if isSignedIn() && isValidId(lyricId) && (isCanAddContentOfficial() || isVerifiedAdmin());
+                       isFixedDirectorEmail();
+      allow delete: if isSignedIn() && isValidId(lyricId) && isFixedDirectorEmail();
+    }
+
+    match /dramas/{dramaId} {
+      allow get: if isSignedIn() && isValidId(dramaId) && (isActiveMember() || isFixedDirectorEmail());
+      allow list: if isSignedIn() && (isActiveMember() || isFixedDirectorEmail());
+      allow create: if isSignedIn() &&
+                       isValidId(dramaId) &&
+                       isValidDrama(incoming()) &&
+                       incoming().addedById == request.auth.uid &&
+                       isCanAddContentOfficial();
+      allow update: if isSignedIn() &&
+                       isValidId(dramaId) &&
+                       isValidDrama(incoming()) &&
+                       incoming().addedById == existing().addedById &&
+                       incoming().createdAt == existing().createdAt &&
+                       isFixedDirectorEmail();
+      allow delete: if isSignedIn() && isValidId(dramaId) && isFixedDirectorEmail();
     }
 
     match /notices/{noticeId} {
       allow get: if isSignedIn() && isValidId(noticeId) && (
-        isVerifiedAdmin() ||
+        isFixedDirectorEmail() ||
         (isActiveMember() && (existing().audience == 'ALL' || isActiveOfficial()))
       );
       allow list: if isSignedIn() && (
-        isVerifiedAdmin() ||
+        isFixedDirectorEmail() ||
         (isActiveMember() && (existing().audience == 'ALL' || isActiveOfficial()))
       );
       allow create: if isSignedIn() &&
                        isValidId(noticeId) &&
                        isValidNotice(incoming()) &&
                        incoming().authorId == request.auth.uid && (
-                         isVerifiedAdmin() ||
-                         (isActiveOfficial() && (incoming().audience == 'ALL' || isActiveDirector()))
+                         isFixedDirectorEmail() ||
+                         (isActiveOfficial() && incoming().audience == 'ALL')
                        );
       allow update: if isSignedIn() &&
                        isValidId(noticeId) &&
                        isValidNotice(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
-                       (isActiveDirector() || isVerifiedAdmin());
-      allow delete: if isSignedIn() && isValidId(noticeId) && (isActiveDirector() || isVerifiedAdmin());
+                       isFixedDirectorEmail();
+      allow delete: if isSignedIn() && isValidId(noticeId) && isFixedDirectorEmail();
     }
 
     match /chats/{messageId} {
       allow get: if isSignedIn() && isValidId(messageId) && (
-        isVerifiedAdmin() || (isActiveMember() && canAccessChannel(existing().channel))
+        isFixedDirectorEmail() || (isActiveMember() && canAccessChannel(existing().channel))
       );
       allow list: if isSignedIn() && (
-        isVerifiedAdmin() ||
+        isFixedDirectorEmail() ||
         (isActiveMember() && (
+          (existing().channel == 'PROGRAM_PREP' && isProgramPrepMember()) ||
           (existing().channel == 'SECRETARIAT' && isSecretariatMember()) ||
           (existing().channel == 'SHISHU' && (isActiveOfficial() || activeUserWing() == 'SHISHU')) ||
           (existing().channel == 'KISHOR' && (isActiveOfficial() || activeUserWing() == 'KISHOR'))
@@ -616,7 +675,7 @@ service cloud.firestore {
                        isValidId(messageId) &&
                        isValidChatMessage(incoming()) &&
                        incoming().senderId == request.auth.uid && (
-                         isVerifiedAdmin() || (isActiveMember() && canAccessChannel(incoming().channel))
+                         isFixedDirectorEmail() || (isActiveMember() && canAccessChannel(incoming().channel))
                        );
       allow update: if isSignedIn() &&
                        isValidId(messageId) &&
@@ -624,23 +683,23 @@ service cloud.firestore {
                        incoming().senderId == existing().senderId &&
                        incoming().channel == existing().channel &&
                        incoming().createdAt == existing().createdAt && (
-                         isVerifiedAdmin() || (
+                         isFixedDirectorEmail() || (
                            isActiveMember() &&
                            canAccessChannel(existing().channel) &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['reactionUsers', 'updatedAt'])
                          )
                        );
       allow delete: if isSignedIn() && isValidId(messageId) && (
-        isVerifiedAdmin() || isActiveDirector() || (isActiveMember() && existing().senderId == request.auth.uid)
+        isFixedDirectorEmail() || (isActiveMember() && existing().senderId == request.auth.uid)
       );
     }
 
     match /applications/{appId} {
       allow get: if isSignedIn() && isValidId(appId) && (
-        isOwner(existing().applicantId) || isActiveOfficial() || isVerifiedAdmin()
+        isOwner(existing().applicantId) || isActiveOfficial() || isFixedDirectorEmail()
       );
       allow list: if isSignedIn() && (
-        existing().applicantId == request.auth.uid || isActiveOfficial() || isVerifiedAdmin()
+        existing().applicantId == request.auth.uid || isActiveOfficial() || isFixedDirectorEmail()
       );
       allow create: if isSignedIn() &&
                        isValidId(appId) &&
@@ -653,22 +712,22 @@ service cloud.firestore {
                        isValidApplication(incoming()) &&
                        incoming().applicantId == existing().applicantId &&
                        incoming().createdAt == existing().createdAt && (
-                         isVerifiedAdmin() || (
+                         isFixedDirectorEmail() || (
                            isActiveOfficial() &&
                            existing().status == 'PENDING' &&
                            incoming().status in ['APPROVED', 'REJECTED'] &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'directorNote', 'updatedAt'])
                          )
                        );
-      allow delete: if isSignedIn() && isValidId(appId) && (isActiveDirector() || isVerifiedAdmin());
+      allow delete: if isSignedIn() && isValidId(appId) && isFixedDirectorEmail();
     }
 
     match /complaints/{cmpId} {
       allow get: if isSignedIn() && isValidId(cmpId) && (
-        isOwner(existing().senderId) || isActiveOfficial() || isVerifiedAdmin()
+        isOwner(existing().senderId) || isActiveOfficial() || isFixedDirectorEmail()
       );
       allow list: if isSignedIn() && (
-        existing().senderId == request.auth.uid || isActiveOfficial() || isVerifiedAdmin()
+        existing().senderId == request.auth.uid || isActiveOfficial() || isFixedDirectorEmail()
       );
       allow create: if isSignedIn() &&
                        isValidId(cmpId) &&
@@ -681,14 +740,14 @@ service cloud.firestore {
                        isValidComplaint(incoming()) &&
                        incoming().senderId == existing().senderId &&
                        incoming().createdAt == existing().createdAt && (
-                         isVerifiedAdmin() || (
+                         isFixedDirectorEmail() || (
                            isActiveOfficial() &&
                            existing().status == 'OPEN' &&
                            incoming().status == 'REVIEWED' &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
                          )
                        );
-      allow delete: if isSignedIn() && isValidId(cmpId) && (isActiveDirector() || isVerifiedAdmin());
+      allow delete: if isSignedIn() && isValidId(cmpId) && isFixedDirectorEmail();
     }
   }
 }

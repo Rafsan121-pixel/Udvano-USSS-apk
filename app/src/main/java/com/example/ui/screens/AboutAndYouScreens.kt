@@ -35,7 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -85,8 +89,9 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.AppThemeOption
 import com.example.data.model.CustomLinkItem
 import com.example.data.model.OrgSettings
+import com.example.data.model.StructuredAddress
 import com.example.data.model.UserAccount
-import com.example.data.model.UserRole
+import com.example.data.model.Wing
 import com.example.data.remote.AppsScriptGuide
 import com.example.i18n.LocalStrings
 import com.example.ui.components.GlassCard
@@ -95,6 +100,10 @@ import com.example.ui.components.RoleRingAvatar
 import com.example.ui.components.UserRoleBadgesRow
 import com.example.ui.theme.DirectorGoldPrimary
 import com.example.ui.theme.glassTokensFor
+import com.example.util.LocalSoundEffects
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,16 +119,20 @@ private sealed interface LinkEditTarget {
 fun AboutUdvabonScreen(
     orgSettings: OrgSettings,
     officials: List<UserAccount>,
+    secretariatMembers: List<UserAccount>,
     activeUser: UserAccount,
+    isDirector: Boolean,
     language: AppLanguage,
+    onInspectUser: (UserAccount) -> Unit,
     onUpdateAboutBanner: (String) -> Unit,
     onUpdateAboutContent: (AboutContent) -> Unit,
     onUpdatePrimaryChannelLink: (isYoutube: Boolean, titleBn: String, titleEn: String, url: String) -> Unit,
     onUpsertCustomLink: (existingId: String?, titleBn: String, titleEn: String, url: String) -> Unit,
-    onDeleteCustomLink: (String) -> Unit
+    onDeleteCustomLink: (String) -> Unit,
+    onUpsertSabek: (existingId: String?, name: String, postTitle: String, mobile: String, tenure: String, note: String) -> Unit,
+    onDeleteSabek: (String) -> Unit
 ) {
     val strings = LocalStrings.current
-    val isDirector = activeUser.role.isDirector
     val about = orgSettings.aboutContent
 
     var showBannerDialog by remember { mutableStateOf(false) }
@@ -213,11 +226,14 @@ fun AboutUdvabonScreen(
                                 )
                             }
                         }
-                        Text(
-                            text = if (language == AppLanguage.BN) orgSettings.locationBn else orgSettings.locationEn,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        val aboutLoc = if (language == AppLanguage.BN) orgSettings.locationBn else orgSettings.locationEn
+                        if (aboutLoc.isNotBlank()) {
+                            Text(
+                                text = aboutLoc,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         val generalDesc = if (language == AppLanguage.BN) {
                             about.generalDescriptionBn
                         } else {
@@ -284,52 +300,25 @@ fun AboutUdvabonScreen(
             }
         }
 
-        // Dynamic Leadership & Post Sync
+        // Dynamic Leadership: Secretariat (3 icons) + Sliding Shishu / Kishor Bibag
         item {
-            GlassCard(strong = true) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.leadershipTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = strings.leadershipSubtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            AboutLeadershipSliderCard(
+                officials = officials,
+                secretariatMembers = secretariatMembers,
+                customOfficialPosts = orgSettings.customOfficialPosts,
+                language = language,
+                onInspectUser = onInspectUser
+            )
+        }
 
-                    officials.forEach { official ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RoleRingAvatar(
-                                name = official.fullName,
-                                role = official.highestPriorityRole,
-                                photoUri = official.photoUri,
-                                size = 44.dp
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = official.fullName,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                UserRoleBadgesRow(
-                                    user = official,
-                                    language = language
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        // Sabek (Former Members) List with Director Add/Edit/Delete
+        item {
+            SabekSectionCard(
+                sabekMembers = orgSettings.sabekMembers,
+                isDirector = isDirector,
+                onUpsertSabek = onUpsertSabek,
+                onDeleteSabek = onDeleteSabek
+            )
         }
 
         // Online Links & Scannable QR Cards (উদ্ভাবন টিভি YouTube, Facebook & Custom Links)
@@ -460,26 +449,48 @@ fun AboutUdvabonScreen(
 @Composable
 fun YouScreen(
     activeUser: UserAccount,
+    isDirector: Boolean,
+    canManageSecretariat: Boolean,
     currentTheme: AppThemeOption,
     language: AppLanguage,
     notificationsEnabled: Boolean,
+    soundEffectsEnabled: Boolean,
     appsScriptUrl: String,
     isSyncing: Boolean,
     syncFeedback: String?,
     onSelectTheme: (AppThemeOption) -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
+    onToggleSoundEffects: (Boolean) -> Unit,
+    onUpdateOwnProfile: (
+        fullName: String,
+        fatherName: String,
+        motherName: String,
+        mobile: String,
+        bloodGroup: String,
+        presentAddress: StructuredAddress,
+        permanentAddress: StructuredAddress,
+        facebookLink: String,
+        dateOfBirth: String,
+        educationalInstitution: String,
+        photoUri: String?,
+        wing: Wing
+    ) -> Unit,
     onSubmitApplication: (String, String) -> Unit,
     onSubmitComplaint: (Boolean, Boolean, String, String) -> Unit,
     onOpenDirectorPanel: () -> Unit,
     onOpenSecretariatManager: () -> Unit,
     onOpenPopupManager: () -> Unit,
     onSaveAppsScriptAndSync: (String) -> Unit,
-    onLogout: () -> Unit
+    onSwitchAccount: () -> Unit,
+    onLogout: () -> Unit,
+    isAppMaker: Boolean = false,
+    onOpenAppMakerStudio: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
 
+    var showEditProfileDialog by remember { mutableStateOf(false) }
     var showApplicationDialog by remember { mutableStateOf(false) }
     var showComplaintDialog by remember { mutableStateOf(false) }
     var showGoogleSheetDialog by remember { mutableStateOf(false) }
@@ -500,7 +511,7 @@ fun YouScreen(
         item {
             GlassCard(
                 strong = true,
-                borderColor = if (activeUser.highestPriorityRole == UserRole.DIRECTOR) DirectorGoldPrimary.copy(alpha = 0.65f) else null
+                borderColor = if (isDirector) DirectorGoldPrimary.copy(alpha = 0.65f) else null
             ) {
                 Column(
                     modifier = Modifier
@@ -519,25 +530,76 @@ fun YouScreen(
                         text = activeUser.fullName,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
+                    if (activeUser.memberId.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = DirectorGoldPrimary.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "${strings.memberIdLabel}: ${activeUser.memberId}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = DirectorGoldPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     UserRoleBadgesRow(
                         user = activeUser,
                         language = language
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                    if (isAppMaker) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Build,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = strings.appMakerBadge,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                        }
+                    }
+                    if (!activeUser.role.isOfficial) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = strings.wingName(activeUser.wing),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { showEditProfileDialog = true },
+                        modifier = Modifier.testTag("edit_own_profile_button")
                     ) {
-                        Text(
-                            text = strings.wingName(activeUser.wing),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.editProfileButton)
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(10.dp))
 
@@ -550,7 +612,8 @@ fun YouScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
-                        DetailRow(strings.memberIdLabel, activeUser.id)
+                        DetailRow(strings.memberIdLabel, activeUser.memberId.ifBlank { activeUser.id })
+                        DetailRow(strings.bloodGroupLabel, activeUser.bloodGroup.ifBlank { "-" })
                         DetailRow(strings.fatherName, activeUser.fatherName.ifBlank { "-" })
                         DetailRow(strings.motherName, activeUser.motherName.ifBlank { "-" })
                         DetailRow(strings.mobileNumber, activeUser.mobile)
@@ -560,7 +623,9 @@ fun YouScreen(
                         DetailRow(strings.educationalInstitutionLabel, activeUser.educationalInstitution.ifBlank { "-" })
                         DetailRow(strings.presentAddressTitle, activeUser.displayPresentAddress.ifBlank { "-" })
                         DetailRow(strings.permanentAddressTitle, activeUser.displayPermanentAddress.ifBlank { "-" })
-                        DetailRow(strings.selectWing, strings.wingName(activeUser.wing))
+                        if (!activeUser.role.isOfficial) {
+                            DetailRow(strings.selectWing, strings.wingName(activeUser.wing))
+                        }
                     }
                 }
             }
@@ -678,7 +743,7 @@ fun YouScreen(
         }
 
         // Secretariat Management (Director & Assistant Director)
-        if (activeUser.role.canManageSecretariat) {
+        if (canManageSecretariat) {
             item {
                 GlassCard(
                     borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
@@ -709,7 +774,7 @@ fun YouScreen(
         }
 
         // Director Admin Panel & Popup Manager (Director Only)
-        if (activeUser.role.isDirector) {
+        if (isDirector) {
             item {
                 GlassCard(
                     borderColor = DirectorGoldPrimary,
@@ -761,6 +826,43 @@ fun YouScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.popupManagerTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                             Text(strings.popupManagerSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isAppMaker) {
+            item {
+                GlassCard(
+                    borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f),
+                    strong = true,
+                    onClick = onOpenAppMakerStudio,
+                    modifier = Modifier.testTag("app_maker_studio_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Build,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.appMakerStudioTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = strings.appMakerStudioSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -843,7 +945,50 @@ fun YouScreen(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (soundEffectsEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(strings.soundEffectsSetting, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = if (soundEffectsEnabled) strings.soundEffectsOnDesc else strings.soundEffectsOffDesc,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = soundEffectsEnabled,
+                            onCheckedChange = onToggleSoundEffects,
+                            modifier = Modifier.testTag("sound_effects_switch")
+                        )
+                    }
+
                     HorizontalDivider()
+
+                    OutlinedButton(
+                        onClick = onSwitchAccount,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("switch_google_account_button")
+                    ) {
+                        Icon(Icons.Filled.SwitchAccount, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.switchGoogleAccount)
+                    }
 
                     OutlinedButton(
                         onClick = onLogout,
@@ -860,9 +1005,24 @@ fun YouScreen(
         }
     }
 
+    if (showEditProfileDialog) {
+        EditOwnProfileDialog(
+            user = activeUser,
+            onDismiss = { showEditProfileDialog = false },
+            onSave = { name, father, mother, mob, bg, pres, perm, fb, dob, inst, photo, wing ->
+                onUpdateOwnProfile(name, father, mother, mob, bg, pres, perm, fb, dob, inst, photo, wing)
+                showEditProfileDialog = false
+            }
+        )
+    }
+
     if (showApplicationDialog) {
+        val soundEffects = LocalSoundEffects.current
         var subject by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
+        var showErrors by remember { mutableStateOf(false) }
+        val subjectMissing = showErrors && subject.isBlank()
+        val bodyMissing = showErrors && body.isBlank()
         val todayDate = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date()) }
         val formattedFormalLetter = remember(subject, body, activeUser, language, todayDate) {
             buildFormalApplicationLetter(
@@ -890,6 +1050,8 @@ fun YouScreen(
                         value = subject,
                         onValueChange = { subject = it },
                         label = { Text(strings.subjectLabel) },
+                        isError = subjectMissing,
+                        supportingText = if (subjectMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -897,6 +1059,8 @@ fun YouScreen(
                         value = body,
                         onValueChange = { body = it },
                         label = { Text(strings.letterBodyLabel) },
+                        isError = bodyMissing,
+                        supportingText = if (bodyMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -922,10 +1086,14 @@ fun YouScreen(
             },
             confirmButton = {
                 Button(
-                    enabled = subject.isNotBlank() && body.isNotBlank(),
                     onClick = {
-                        onSubmitApplication(subject, formattedFormalLetter)
-                        showApplicationDialog = false
+                        if (subject.isBlank() || body.isBlank()) {
+                            showErrors = true
+                            soundEffects.playError()
+                        } else {
+                            onSubmitApplication(subject, formattedFormalLetter)
+                            showApplicationDialog = false
+                        }
                     }
                 ) { Text(strings.submitButton) }
             },
@@ -936,10 +1104,14 @@ fun YouScreen(
     }
 
     if (showComplaintDialog) {
+        val soundEffects = LocalSoundEffects.current
         var isComplaint by remember { mutableStateOf(true) }
         var isAnonymous by remember { mutableStateOf(false) }
         var subject by remember { mutableStateOf("") }
         var details by remember { mutableStateOf("") }
+        var showErrors by remember { mutableStateOf(false) }
+        val subjectMissing = showErrors && subject.isBlank()
+        val detailsMissing = showErrors && details.isBlank()
         AlertDialog(
             onDismissRequest = { showComplaintDialog = false },
             title = { Text(strings.complaintSuggestionTitle) },
@@ -953,16 +1125,34 @@ fun YouScreen(
                         Checkbox(checked = isAnonymous, onCheckedChange = { isAnonymous = it })
                         Text(strings.sendAnonymously, style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text(strings.subjectLabel) }, singleLine = true)
-                    OutlinedTextField(value = details, onValueChange = { details = it }, label = { Text(strings.detailsLabel) }, minLines = 4)
+                    OutlinedTextField(
+                        value = subject,
+                        onValueChange = { subject = it },
+                        label = { Text(strings.subjectLabel) },
+                        isError = subjectMissing,
+                        supportingText = if (subjectMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = details,
+                        onValueChange = { details = it },
+                        label = { Text(strings.detailsLabel) },
+                        isError = detailsMissing,
+                        supportingText = if (detailsMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                        minLines = 4
+                    )
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = subject.isNotBlank() && details.isNotBlank(),
                     onClick = {
-                        onSubmitComplaint(isComplaint, isAnonymous, subject, details)
-                        showComplaintDialog = false
+                        if (subject.isBlank() || details.isBlank()) {
+                            showErrors = true
+                            soundEffects.playError()
+                        } else {
+                            onSubmitComplaint(isComplaint, isAnonymous, subject, details)
+                            showComplaintDialog = false
+                        }
                     }
                 ) { Text(strings.submitButton) }
             },
@@ -1055,24 +1245,25 @@ private fun buildFormalApplicationLetter(
     val cleanBody = reasonBody.trim().ifBlank { if (language == AppLanguage.BN) "[মূল বক্তব্য লিখুন]" else "[Write main reason]" }
     val addr = applicant.displayPresentAddress.ifBlank { "জয়পুরহাট" }
 
+    val displayRoleLine = if (!applicant.role.isOfficial) "$roleLabel ($wingLabel)" else roleLabel
     return if (language == AppLanguage.BN) {
         """
 তারিখ: $dateStr
 বরাবর,
 পরিচালক,
-উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS),
+উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ,
 জয়পুরহাট, বাংলাদেশ।
 
 বিষয়: $cleanSubject
 
 জনাব,
-বিনীত নিবেদন এই যে, আমি উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ (USSS)-এর একজন নিয়মিত সদস্য। $cleanBody
+বিনীত নিবেদন এই যে, আমি উদ্ভাবন সাহিত্য সাংস্কৃতিক সংসদ-এর একজন নিয়মিত সদস্য। $cleanBody
 
 অতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমার আবেদনটি সদয় বিবেচনা করে প্রয়োজনীয় ব্যবস্থা গ্রহণের মর্জি হয়।
 
 বিনীত নিবেদক,
 ${applicant.fullName}
-পদবি: $roleLabel ($wingLabel)
+পদবি: $displayRoleLine
 মোবাইল: ${applicant.mobile}
 ঠিকানা: $addr
         """.trimIndent()
@@ -1081,23 +1272,182 @@ ${applicant.fullName}
 Date: $dateStr
 To,
 The Director,
-Udvabon Sahitya Sangskritik Sangsad (USSS),
+Udvabon Sahitto Sangscritik Songsod,
 Joypurhat, Bangladesh.
 
 Subject: $cleanSubject
 
 Respected Sir,
-I beg to state that I am an active member of Udvabon Sahitya Sangskritik Sangsad (USSS). $cleanBody
+I beg to state that I am an active member of Udvabon Sahitto Sangscritik Songsod. $cleanBody
 
 Therefore, I earnestly request you to kindly consider my application and grant necessary approval.
 
 Sincerely yours,
 ${applicant.fullName}
-Post: $roleLabel ($wingLabel)
+Post: $displayRoleLine
 Mobile: ${applicant.mobile}
 Address: $addr
         """.trimIndent()
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditOwnProfileDialog(
+    user: UserAccount,
+    onDismiss: () -> Unit,
+    onSave: (
+        fullName: String,
+        fatherName: String,
+        motherName: String,
+        mobile: String,
+        bloodGroup: String,
+        presentAddress: StructuredAddress,
+        permanentAddress: StructuredAddress,
+        facebookLink: String,
+        dateOfBirth: String,
+        educationalInstitution: String,
+        photoUri: String?,
+        wing: Wing
+    ) -> Unit
+) {
+    val strings = LocalStrings.current
+    val soundEffects = LocalSoundEffects.current
+    var fullName by remember { mutableStateOf(user.fullName) }
+    var fatherName by remember { mutableStateOf(user.fatherName) }
+    var motherName by remember { mutableStateOf(user.motherName) }
+    var mobile by remember { mutableStateOf(user.mobile) }
+    var showErrors by remember { mutableStateOf(false) }
+    val nameMissing = showErrors && fullName.isBlank()
+    val mobileMissing = showErrors && mobile.isBlank()
+    var bloodGroup by remember { mutableStateOf(user.bloodGroup) }
+    var facebookLink by remember { mutableStateOf(user.facebookLink) }
+    var dateOfBirth by remember { mutableStateOf(user.dateOfBirth) }
+    var institution by remember { mutableStateOf(user.educationalInstitution) }
+    var photoUri by remember { mutableStateOf(user.photoUri) }
+    var wing by remember { mutableStateOf(user.wing) }
+
+    var presVillage by remember { mutableStateOf(user.presentAddress.village) }
+    var presPost by remember { mutableStateOf(user.presentAddress.postOffice) }
+    var presUpazila by remember { mutableStateOf(user.presentAddress.upazila) }
+    var presDistrict by remember { mutableStateOf(user.presentAddress.district) }
+    var presDivision by remember { mutableStateOf(user.presentAddress.division) }
+
+    var permVillage by remember { mutableStateOf(user.permanentAddress.village) }
+    var permPost by remember { mutableStateOf(user.permanentAddress.postOffice) }
+    var permUpazila by remember { mutableStateOf(user.permanentAddress.upazila) }
+    var permDistrict by remember { mutableStateOf(user.permanentAddress.district) }
+    var permDivision by remember { mutableStateOf(user.permanentAddress.division) }
+
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) photoUri = uri.toString()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.editProfileButton) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .height(420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(strings.changePhoto)
+                }
+                OutlinedTextField(
+                    value = fullName,
+                    onValueChange = { fullName = it },
+                    label = { Text(strings.fullName) },
+                    isError = nameMissing,
+                    supportingText = if (nameMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    singleLine = true
+                )
+                OutlinedTextField(value = fatherName, onValueChange = { fatherName = it }, label = { Text(strings.fatherName) }, singleLine = true)
+                OutlinedTextField(value = motherName, onValueChange = { motherName = it }, label = { Text(strings.motherName) }, singleLine = true)
+                OutlinedTextField(
+                    value = mobile,
+                    onValueChange = { mobile = it },
+                    label = { Text(strings.mobileNumber) },
+                    isError = mobileMissing,
+                    supportingText = if (mobileMissing) { { Text(strings.requiredFieldErrorHint) } } else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true
+                )
+                Text(strings.bloodGroupLabel, style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-").forEach { bg ->
+                        FilterChip(
+                            selected = bloodGroup.equals(bg, ignoreCase = true),
+                            onClick = { bloodGroup = if (bloodGroup.equals(bg, ignoreCase = true)) "" else bg },
+                            label = { Text(bg) }
+                        )
+                    }
+                }
+                OutlinedTextField(value = bloodGroup, onValueChange = { bloodGroup = it }, label = { Text(strings.bloodGroupLabel) }, singleLine = true)
+                OutlinedTextField(value = facebookLink, onValueChange = { facebookLink = it }, label = { Text(strings.facebookAccountOptional) }, singleLine = true)
+                OutlinedTextField(value = dateOfBirth, onValueChange = { dateOfBirth = it }, label = { Text(strings.dateOfBirthLabel) }, singleLine = true)
+                OutlinedTextField(value = institution, onValueChange = { institution = it }, label = { Text(strings.educationalInstitutionLabel) }, singleLine = true)
+
+                if (!user.role.isOfficial) {
+                    Text(strings.selectWing, style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Wing.entries.forEach { w ->
+                            FilterChip(selected = wing == w, onClick = { wing = w }, label = { Text(strings.wingName(w)) }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                Text(strings.presentAddressTitle, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                OutlinedTextField(value = presVillage, onValueChange = { presVillage = it }, label = { Text(strings.villageLabel) }, singleLine = true)
+                OutlinedTextField(value = presPost, onValueChange = { presPost = it }, label = { Text(strings.postOfficeLabel) }, singleLine = true)
+                OutlinedTextField(value = presUpazila, onValueChange = { presUpazila = it }, label = { Text(strings.upazilaLabel) }, singleLine = true)
+                OutlinedTextField(value = presDistrict, onValueChange = { presDistrict = it }, label = { Text(strings.districtLabel) }, singleLine = true)
+                OutlinedTextField(value = presDivision, onValueChange = { presDivision = it }, label = { Text(strings.divisionLabel) }, singleLine = true)
+
+                Text(strings.permanentAddressTitle, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                OutlinedTextField(value = permVillage, onValueChange = { permVillage = it }, label = { Text(strings.villageLabel) }, singleLine = true)
+                OutlinedTextField(value = permPost, onValueChange = { permPost = it }, label = { Text(strings.postOfficeLabel) }, singleLine = true)
+                OutlinedTextField(value = permUpazila, onValueChange = { permUpazila = it }, label = { Text(strings.upazilaLabel) }, singleLine = true)
+                OutlinedTextField(value = permDistrict, onValueChange = { permDistrict = it }, label = { Text(strings.districtLabel) }, singleLine = true)
+                OutlinedTextField(value = permDivision, onValueChange = { permDivision = it }, label = { Text(strings.divisionLabel) }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (fullName.isBlank() || mobile.isBlank()) {
+                        showErrors = true
+                        soundEffects.playError()
+                    } else {
+                        onSave(
+                            fullName,
+                            fatherName,
+                            motherName,
+                            mobile,
+                            bloodGroup,
+                            StructuredAddress(presVillage.trim(), presPost.trim(), presUpazila.trim(), presDistrict.trim(), presDivision.trim()),
+                            StructuredAddress(permVillage.trim(), permPost.trim(), permUpazila.trim(), permDistrict.trim(), permDivision.trim()),
+                            facebookLink,
+                            dateOfBirth,
+                            institution,
+                            photoUri,
+                            wing
+                        )
+                    }
+                }
+            ) { Text(strings.saveButton) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancelButton) }
+        }
+    )
 }
 
 @Composable
