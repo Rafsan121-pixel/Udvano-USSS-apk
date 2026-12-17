@@ -194,7 +194,9 @@ service cloud.firestore {
                'customPostId', 'customPostTitleBn', 'customPostTitleEn',
                'requestedCustomPostId', 'requestedCustomPostTitleBn', 'requestedCustomPostTitleEn',
                'requestedAdditionalRoles', 'requestedAdditionalCustomPosts',
-               'status', 'isSecretariat', 'isProgramPrepMember', 'suspendedUntilMillis', 'suspensionReason',
+               'status', 'isSecretariat', 'isProgramPrepMember',
+               'gameAccessRevoked', 'gameRevocationReason',
+               'suspendedUntilMillis', 'suspensionReason',
                'joinedAtMillis', 'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.uid) &&
@@ -217,6 +219,8 @@ service cloud.firestore {
              data.status in ['ACTIVE', 'PENDING_APPROVAL', 'SUSPENDED', 'REJECTED'] &&
              data.isSecretariat is bool &&
              (!('isProgramPrepMember' in data) || data.isProgramPrepMember is bool) &&
+             (!('gameAccessRevoked' in data) || data.gameAccessRevoked is bool) &&
+             isValidOptionalString(data, 'gameRevocationReason', 300) &&
              (!('suspendedUntilMillis' in data) || data.suspendedUntilMillis is int) &&
              (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 300)) &&
              data.joinedAtMillis is int &&
@@ -233,7 +237,9 @@ service cloud.firestore {
                'uid', 'fullName', 'photoUri', 'bloodGroup', 'memberId', 'wing', 'role',
                'additionalRoles', 'additionalCustomPosts',
                'customPostId', 'customPostTitleBn', 'customPostTitleEn',
-               'status', 'isSecretariat', 'isProgramPrepMember', 'joinedAtMillis', 'createdAt', 'updatedAt'
+               'status', 'isSecretariat', 'isProgramPrepMember',
+               'gameAccessRevoked', 'gameRevocationReason',
+               'joinedAtMillis', 'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.uid) &&
              data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
@@ -250,6 +256,8 @@ service cloud.firestore {
              isValidAccountStatus(data.status) &&
              data.isSecretariat is bool &&
              (!('isProgramPrepMember' in data) || data.isProgramPrepMember is bool) &&
+             (!('gameAccessRevoked' in data) || data.gameAccessRevoked is bool) &&
+             isValidOptionalString(data, 'gameRevocationReason', 300) &&
              data.joinedAtMillis is int &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
